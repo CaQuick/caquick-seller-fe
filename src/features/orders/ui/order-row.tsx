@@ -7,13 +7,11 @@ import { type YmdDate } from '@/shared/lib/kst';
 import { Icon, RemoteImage, StatusChip } from '@/shared/ui';
 
 import { formatPickup } from '../model/format';
-import { orderStatusView } from '../model/status';
+import { STATUS_LABEL, STATUS_TONE } from '../model/status';
 
 export type OrderSummary = SellerOrdersListQuery['sellerOrderList']['items'][number];
 
-const CUSTOM_LABEL = '커스텀';
-
-/** 주문 행(.orow): 50 원형 썸네일(커스텀 대표 이미지 우선) · 상품명 · 픽업 일시·주문자 / 금액 · 커스텀·상태 칩 · chevron */
+/** 주문 행(.orow): 50 원형 썸네일 · 상품명 · 픽업 일시·주문자 / 금액 · 상태 칩 · chevron */
 export function OrderRow({
   order,
   today,
@@ -26,20 +24,18 @@ export function OrderRow({
   const title = order.firstItemName ?? order.orderNumber;
   const pickup = `${formatPickup(order.pickupAt, today)} 픽업 · ${order.buyerName}`;
   const price = formatKrw(order.totalPrice);
-  const status = orderStatusView(order.status);
-  const image = order.firstItemCustomImageUrl ?? order.firstItemImageUrl;
-  const labels = [title, order.hasCustom && CUSTOM_LABEL, status.label, pickup, price];
+  const status = STATUS_LABEL[order.status];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={labels.filter(Boolean).join(', ')}
+      accessibilityLabel={`${title}, ${status}, ${pickup}, ${price}`}
       onPress={onPress}
       style={shadow.native.card}
       className="flex-row items-center gap-3.5 rounded-xl bg-surface py-[17px] pl-4 pr-[19px]"
     >
-      {image ? (
+      {order.firstItemImageUrl ? (
         <RemoteImage
-          uri={image}
+          uri={order.firstItemImageUrl}
           style={{ width: 50, height: 50 }}
           className="rounded-full bg-gray-bg"
         />
@@ -60,9 +56,8 @@ export function OrderRow({
         </Text>
         <Text className="mt-1 font-sans text-xs tracking-tight text-muted">{price}</Text>
       </View>
-      <View className="items-end gap-1">
-        {order.hasCustom ? <StatusChip tone="purple" label={CUSTOM_LABEL} /> : null}
-        <StatusChip tone={status.tone} label={status.label} />
+      <View>
+        <StatusChip tone={STATUS_TONE[order.status]} label={status} />
       </View>
       <Icon name="chevronRight" size={14} color={colors.chevron} strokeWidth={2.5} />
     </Pressable>

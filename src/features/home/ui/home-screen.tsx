@@ -45,10 +45,7 @@ function DashboardSection() {
   if (data) {
     return (
       <>
-        <HeroCard
-          remainingCapacity={data.remainingCapacity ?? null}
-          pendingPaymentQuantity={data.pendingPaymentQuantity}
-        />
+        <HeroCard remainingCapacity={data.remainingCapacity ?? null} />
         <KpiGrid kpis={toKpis(data)} />
       </>
     );
