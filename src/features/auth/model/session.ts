@@ -121,7 +121,10 @@ export function onBeforeLogout(fn: BeforeLogout): () => void {
   };
 }
 
-/** 등록 순서대로 정리 → 서버 세션 종료 → 로컬 정리. 서버 쪽은 best effort라 실패해도 로컬은 비운다 */
+/**
+ * 등록 순서대로 정리 → 서버 세션 종료 → 로컬 정리. 앱은 서버가 실패해도 로컬을 비운다.
+ * 웹은 서버만 쿠키를 지울 수 있어, 장애로 못 지우면 세션을 남긴 채 던진다 — 로컬만 비우면 새로고침에 다시 로그인된다
+ */
 export async function logout(): Promise<void> {
   for (const fn of [...beforeLogout]) {
     try {
@@ -134,11 +137,11 @@ export async function logout(): Promise<void> {
   try {
     // 웹은 쿠키로 서버 세션을 폐기하고 BE가 쿠키를 지운다
     if (refreshToken || usesRefreshCookie()) await sellerAuthApi.logout(refreshToken);
-  } catch {
-    // 로컬 정리가 우선
-  } finally {
-    await endSession();
+  } catch (e) {
+    // 401(이미 끝난 세션) 등은 로컬만 비우면 된다
+    if (usesRefreshCookie() && isTransientError(e)) throw e;
   }
+  await endSession();
 }
 
 /** 성공하면 BE가 기존 토큰을 전부 무효화하므로 로컬도 비운다 — 호출자가 로그인 화면으로 보낸다 */

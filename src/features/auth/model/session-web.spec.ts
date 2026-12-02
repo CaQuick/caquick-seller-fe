@@ -4,7 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
-import { gqlRequest, resetSessionHooks } from '@/shared/api';
+import { ApiError, gqlRequest, resetSessionHooks } from '@/shared/api';
 import { PingDocument } from '@/shared/api/ping';
 import { AUTH_URL } from '@/shared/config/env';
 import { captureRest, gqlError, restError } from '@/test/msw/graphql';
@@ -195,5 +195,26 @@ describe('웹 세션(쿠키)', () => {
       await expect(logout()).resolves.toBeUndefined();
       expect(useSessionStore.getState().status).toBe('anonymous');
     });
+
+    it.each([
+      ['네트워크 장애', http.post(`${AUTH_URL}/seller/logout`, () => HttpResponse.error())],
+      ['서버 5xx', restError('/seller/logout', 503, 'down')],
+    ])(
+      '반증: %s로 쿠키 세션을 끝내지 못하면 세션을 남기고 던진다 — 다시 누르면 끝낸다',
+      async (_, handler) => {
+        signedIn();
+        server.use(handler);
+        await expect(logout()).rejects.toBeInstanceOf(ApiError);
+        // 로컬만 비우면 남은 쿠키로 새로고침 때 다시 로그인된다
+        expect(useSessionStore.getState()).toMatchObject({
+          status: 'authenticated',
+          accessToken: 'at',
+        });
+
+        server.use(captureRest('/seller/logout').handler);
+        await logout();
+        expect(useSessionStore.getState().status).toBe('anonymous');
+      },
+    );
   });
 });

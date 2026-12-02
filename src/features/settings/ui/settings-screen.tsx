@@ -16,6 +16,7 @@ import {
   MenuRow,
   SectionHeader,
   StatusChip,
+  showToast,
 } from '@/shared/ui';
 
 import { settingsStoreQueryOptions } from '../api/store-name';
@@ -75,8 +76,11 @@ export function SettingsScreen() {
 
   const confirmLogout = () => {
     setLeaving(true);
-    // 끝나면 세션 가드가 로그인 화면으로 보낸다
-    void logout();
+    // 끝나면 세션 가드가 로그인 화면으로 보낸다. 웹은 서버가 세션을 끝내지 못하면 남겨 두고 던진다
+    logout().catch(() => {
+      setLeaving(false);
+      showToast.error(C.logoutFailed);
+    });
   };
 
   return (

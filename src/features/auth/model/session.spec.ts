@@ -281,10 +281,13 @@ describe('session', () => {
       expect(fn).not.toHaveBeenCalled();
     });
 
-    it('서버가 실패해도 로컬은 비운다', async () => {
+    it.each([
+      ['네트워크 장애', offline('/seller/logout')],
+      ['서버 5xx', restError('/seller/logout', 500, 'boom')],
+    ])('반증: 앱은 서버가 %s여도 로컬은 비운다(지우면 토큰이 남지 않는다)', async (_, handler) => {
       mockSecureStore.set(REFRESH_TOKEN_KEY, 'rt');
       useSessionStore.getState().setSession({ accessToken: 'at', mustChangePassword: false });
-      server.use(restError('/seller/logout', 500, 'boom'));
+      server.use(handler);
       await expect(logout()).resolves.toBeUndefined();
       expect(mockSecureStore.has(REFRESH_TOKEN_KEY)).toBe(false);
       expect(useSessionStore.getState().status).toBe('anonymous');

@@ -1,6 +1,6 @@
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { HttpResponse, http } from 'msw';
-import { BackHandler } from 'react-native';
+import { BackHandler, Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { resetSessionHooks } from '@/shared/api';
@@ -59,7 +59,10 @@ describe('ChangePasswordScreen', () => {
     jest.mocked(toast.error).mockClear();
     jest.mocked(toast.success).mockClear();
   });
-  afterEach(() => resetSessionHooks());
+  afterEach(() => {
+    resetSessionHooks();
+    jest.restoreAllMocks();
+  });
 
   it('강제 변경이면 안내 배너·다른 계정 로그인을 보여주고 하드웨어 뒤로가기를 막는다', async () => {
     const back = jest.spyOn(BackHandler, 'addEventListener');
@@ -179,6 +182,17 @@ describe('ChangePasswordScreen', () => {
     await waitFor(() => expect(router.getPathname()).toBe('/login'));
     expect(useSessionStore.getState().status).toBe('anonymous');
     expect(mockSecureStore.has('caquick.refreshToken')).toBe(false);
+  });
+
+  it('반증: 웹에서 서버가 쿠키 세션을 끝내지 못하면 이 화면에 머물고 실패 토스트를 띄운다', async () => {
+    server.use(http.post(`${AUTH_URL}/seller/logout`, () => HttpResponse.error()));
+    const router = open();
+    await router;
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await fireEvent.press(screen.getByRole('button', { name: '다른 계정으로 로그인' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(AUTH_COPY.logoutFailed));
+    expect(router.getPathname()).toBe('/change-password');
+    expect(useSessionStore.getState().status).toBe('authenticated');
   });
 
   it('토큰이 만료되고 refresh까지 실패하면 폼 대신 로그인 화면으로 보낸다', async () => {

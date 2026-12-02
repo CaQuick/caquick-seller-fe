@@ -71,10 +71,12 @@ export function ChangePasswordScreen() {
     }
   });
 
-  const switchAccount = async () => {
-    await logout();
-    router.replace('/login');
-  };
+  // 웹은 서버가 세션을 끝내지 못하면 세션을 남겨 두고 던진다 — 이 화면에 머문다
+  const switchAccount = () =>
+    logout().then(
+      () => router.replace('/login'),
+      () => showToast.error(AUTH_COPY.logoutFailed),
+    );
 
   const { errors, isSubmitting } = form.formState;
   return (
