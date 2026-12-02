@@ -571,6 +571,27 @@ describe('기본 정보', () => {
       ]);
       expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
     });
+
+    it('열지 못한 사진(0×0)은 자르지 않고 사진을 열 수 없다고 알리며 로고를 바꾸지 않는다', async () => {
+      jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({
+        canceled: false,
+        assets: [{ uri: 'blob:http://local.test/a', width: 0, height: 0 }],
+      } as never);
+      server.use(myStore());
+      regionData();
+      const presign = record('SellerStoreCreateUploadUrl', () => ({}));
+      await open('/store/basic-info');
+      const button = await screen.findByRole('button', { name: '로고 변경' });
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await fireEvent.press(button);
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+      );
+      expect(mockManip.ops).toEqual([]);
+      expect(presign).toEqual([]);
+      expect(screen.queryByLabelText('매장 로고')).toBeNull();
+      expect(button).toBeEnabled();
+    });
   });
 });
 

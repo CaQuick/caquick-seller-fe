@@ -85,6 +85,17 @@ describe('uploadLogo', () => {
     });
   });
 
+  it('웹에서 자르기·축소가 사진을 열지 못하면 사진을 열 수 없다고 알리고 발급받지 않는다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    const calls = presign();
+    shrink.mockRejectedValueOnce({ tagName: 'CANVAS' });
+    await expect(uploadLogo(wide, deps())).rejects.toMatchObject({
+      classification: 'BAD_USER_INPUT',
+      message: '사진을 열 수 없습니다. 다른 파일을 골라 주세요.',
+    });
+    expect(calls).toEqual([]);
+  });
+
   it('축소한 파일 크기로 STORE_IMAGE를 발급받아 PUT하고 publicUrl을 돌려준다', async () => {
     const calls = presign();
     await expect(uploadLogo(image, deps())).resolves.toBe('https://cdn.test/logo.jpg');

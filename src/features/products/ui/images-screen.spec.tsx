@@ -3,6 +3,7 @@ import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-li
 import { HttpResponse, graphql } from 'msw';
 import type * as MockReact from 'react';
 import type * as MockRN from 'react-native';
+import { Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { type SellerProductDetailQuery } from '@/graphql/generated/graphql';
@@ -200,6 +201,27 @@ describe('ProductImagesScreen', () => {
     );
     expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
     expect(screen.queryByLabelText(/처리 중/)).toBeNull();
+  });
+
+  describe('웹', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('열지 못한 사진(0×0)은 사진을 열 수 없다고 알리고 올리지 않고 칸을 거둔다', async () => {
+      const calls = serve([img(1), img(2)]);
+      jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({
+        canceled: false,
+        assets: [{ uri: 'blob:http://local.test/a', width: 0, height: 0 }],
+      } as never);
+      await open();
+      const add = await screen.findByRole('button', { name: '이미지 추가 (2/6)' });
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await fireEvent.press(add);
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+      );
+      expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
+      await waitFor(() => expect(screen.queryByLabelText('상품 이미지 3')).toBeNull());
+    });
   });
 
   it('올리는 동안 칸을 처리 중으로 두고, 실패하면 알린 뒤 칸을 거둔다', async () => {

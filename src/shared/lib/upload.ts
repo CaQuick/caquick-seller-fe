@@ -5,6 +5,7 @@ import {
   type ImagePickerResult,
   launchImageLibraryAsync,
 } from 'expo-image-picker';
+import { Platform } from 'react-native';
 
 import { ApiError } from '@/shared/api/errors';
 
@@ -81,17 +82,29 @@ const DEFAULT_DEPS: UploadDeps = {
   createFile: createUploadFile,
 };
 
+const unreadable = () =>
+  new ApiError('사진을 열 수 없습니다. 다른 파일을 골라 주세요.', 'BAD_USER_INPUT', null, 400);
+
 /** 보관함 선택기. 실패(웹에서 사진으로 읽지 못한 파일 등)도 ApiError로 바꿔 화면이 알릴 수 있게 한다 */
 export async function launchLibrary(options: ImagePickerOptions): Promise<ImagePickerResult> {
   try {
     return await launchImageLibraryAsync(options);
   } catch {
-    throw new ApiError(
-      '사진을 열 수 없습니다. 다른 파일을 골라 주세요.',
-      'BAD_USER_INPUT',
-      null,
-      400,
-    );
+    throw unreadable();
+  }
+}
+
+/**
+ * 웹 선택기는 브라우저가 디코드하지 못한 사진(데스크톱 Chrome의 HEIC, 확장자만 .jpg인 파일)도 0×0으로 돌려주고,
+ * 축소는 그 사진을 열지 못해 Error도 아닌 값으로 실패한다. 둘 다 선택기 실패와 같은 문구로 알린다.
+ */
+async function shrinkImage(deps: UploadDeps, image: PickedImage, crop?: CropRect): Promise<string> {
+  if (Platform.OS !== 'web') return deps.shrink(image, crop);
+  if (image.width < 1 || image.height < 1) throw unreadable();
+  try {
+    return await deps.shrink(image, crop);
+  } catch {
+    throw unreadable();
   }
 }
 
@@ -106,7 +119,7 @@ export async function uploadImage(
   deps: UploadDeps = DEFAULT_DEPS,
   crop?: CropRect,
 ): Promise<string> {
-  const uri = await deps.shrink(image, crop);
+  const uri = await shrinkImage(deps, image, crop);
   const file = await deps.createFile(uri);
   const size = file.size ?? 0;
   if (size < 1) throw new ApiError('빈 파일입니다.', 'BAD_USER_INPUT', null, 400);
