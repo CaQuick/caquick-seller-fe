@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -34,9 +35,12 @@ export function DetailGallery({ urls }: Props) {
   const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (width > 0) setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
   };
+  // 웹(react-native-web)에는 momentum 이벤트가 없고, onScroll이 스크롤 시작과 멈춘 뒤에 한 번씩 온다.
+  // 애니메이션으로 넘기면 시작 이벤트가 이전 장 위치라 표시가 잠깐 되돌아가서 웹은 바로 넘긴다
+  const web = Platform.OS === 'web';
   const select = (i: number) => {
     setIndex(i);
-    hero.current?.scrollTo({ x: i * width, animated: true });
+    hero.current?.scrollTo({ x: i * width, animated: !web });
   };
 
   return (
@@ -50,7 +54,7 @@ export function DetailGallery({ urls }: Props) {
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={onScrollEnd}
+          {...(web ? { onScroll: onScrollEnd } : { onMomentumScrollEnd: onScrollEnd })}
         >
           {urls.map((uri, i) => (
             <RemoteImage
