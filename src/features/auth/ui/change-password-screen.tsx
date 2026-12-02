@@ -51,8 +51,7 @@ export function ChangePasswordScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
   }, [forced]);
-  // 웹 새로고침은 같은 강제 변경 화면으로 돌아오므로 잃는 것은 입력뿐이다
-  useBeforeUnload(forced && form.formState.isDirty);
+  useBeforeUnload(form.formState.isDirty);
 
   const submit = form.handleSubmit(async (values) => {
     try {

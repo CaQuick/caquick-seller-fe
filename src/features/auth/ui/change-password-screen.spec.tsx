@@ -77,20 +77,17 @@ describe('ChangePasswordScreen', () => {
     back.mockRestore();
   });
 
-  it('강제 변경은 입력이 생기면 웹 새로고침·탭 닫기를 경고한다', async () => {
+  // 반증: 설정에서 들어온 변경도 입력을 잃으므로 강제 변경일 때로 좁히지 않는다
+  it.each([
+    ['강제 변경', true],
+    ['설정에서 들어온 변경', false],
+  ])('%s은 입력이 생기면 웹 새로고침·탭 닫기를 경고한다', async (_, forced) => {
+    signedIn(forced);
     await open();
     expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
     await fireEvent.changeText(screen.getByLabelText('현재 비밀번호'), 'old');
     expect(useBeforeUnload).toHaveBeenLastCalledWith(true);
     await fireEvent.changeText(screen.getByLabelText('현재 비밀번호'), '');
-    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
-  });
-
-  // 반증: 설정에서 들어온 변경은 앱도 뒤로가기를 막지 않는다
-  it('설정에서 들어오면 입력이 있어도 경고하지 않는다', async () => {
-    signedIn(false);
-    await open();
-    await fireEvent.changeText(screen.getByLabelText('현재 비밀번호'), 'old');
     expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
   });
 
