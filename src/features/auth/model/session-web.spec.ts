@@ -1,10 +1,10 @@
 import { router } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-import { HttpResponse, http } from 'msw';
+import { HttpResponse, delay, http } from 'msw';
 import { Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
-import { ApiError, gqlRequest, resetSessionHooks } from '@/shared/api';
+import { ApiError, getSessionHooks, gqlRequest, resetSessionHooks } from '@/shared/api';
 import { PingDocument } from '@/shared/api/ping';
 import { AUTH_URL } from '@/shared/config/env';
 import { captureRest, gqlError, restError } from '@/test/msw/graphql';
@@ -216,5 +216,77 @@ describe('웹 세션(쿠키)', () => {
         expect(useSessionStore.getState().status).toBe('anonymous');
       },
     );
+  });
+
+  /**
+   * 탭마다 refresh가 따로 돌고 브라우저 쿠키는 하나다. 탭 안의 refreshOnce 묶기를 건너뛰려고 refresh 훅을 직접 겹쳐 부른다.
+   * BE는 refresh마다 쿠키를 회전시키고 옛 쿠키는 401로 거절한다(재사용 탐지는 없어 다른 세션은 건드리지 않는다).
+   */
+  describe('여러 탭', () => {
+    let tail: Promise<unknown>;
+    const locks = {
+      request: jest.fn((_name: string, granted: () => Promise<unknown>) => {
+        const run = tail.then(granted);
+        tail = run.catch(() => undefined);
+        return run;
+      }),
+    };
+
+    function cookieBackend() {
+      const be = { jar: 'c0', live: 'c0' as string | null, sent: [] as string[] };
+      // 보낼 때의 쿠키가 실리고, 응답 전에 다른 탭 요청이 끼어들 틈을 둔다
+      const handle = (end: () => Response) => async () => {
+        const cookie = be.jar;
+        be.sent.push(cookie);
+        await delay(20);
+        if (cookie !== be.live)
+          return HttpResponse.json(
+            { message: 'x', code: 401, data: null, errorCode: 'INVALID_REFRESH_TOKEN' },
+            { status: 401 },
+          );
+        return end();
+      };
+      server.use(
+        http.post(
+          `${AUTH_URL}/seller/refresh`,
+          handle(() => {
+            be.live = be.jar = `c${be.sent.length}`;
+            return cookieSession();
+          }),
+        ),
+        http.post(
+          `${AUTH_URL}/seller/logout`,
+          handle(() => {
+            be.live = null;
+            be.jar = '';
+            return new HttpResponse(null, { status: 204 });
+          }),
+        ),
+      );
+      return be;
+    }
+
+    beforeEach(() => {
+      tail = Promise.resolve();
+      jest.replaceProperty(globalThis, 'navigator', { locks } as unknown as Navigator);
+      signedIn();
+    });
+
+    it('반증: 동시에 refresh해도 락을 기다린 탭이 회전된 쿠키로 보내 둘 다 세션을 유지한다', async () => {
+      const be = cookieBackend();
+      const { refresh } = getSessionHooks();
+      await expect(Promise.all([refresh(), refresh()])).resolves.toEqual([true, true]);
+      expect(be.sent).toEqual(['c0', 'c1']);
+      expect(useSessionStore.getState().status).toBe('authenticated');
+      expect(locks.request).toHaveBeenCalledTimes(2);
+    });
+
+    it('반증: 다른 탭의 refresh와 겹친 로그아웃도 회전된 쿠키로 보내 서버 세션을 끝낸다', async () => {
+      const be = cookieBackend();
+      await Promise.all([getSessionHooks().refresh(), logout()]);
+      expect(be.sent).toEqual(['c0', 'c1']);
+      expect(be.live).toBeNull();
+      expect(useSessionStore.getState().status).toBe('anonymous');
+    });
   });
 });

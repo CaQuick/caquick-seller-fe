@@ -12,3 +12,6 @@ export const saveRefreshToken = (token: string): Promise<void> =>
 
 export const clearRefreshToken = (): Promise<void> =>
   SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY).catch(() => undefined);
+
+/** 앱의 토큰은 이 기기 하나가 쓰므로 순서를 맞출 상대가 없다 */
+export const withRefreshLock = <T>(send: () => Promise<T>): Promise<T> => send();

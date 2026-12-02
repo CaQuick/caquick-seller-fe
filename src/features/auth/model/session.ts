@@ -15,7 +15,12 @@ import { showToast } from '@/shared/ui';
 
 import { SESSION_ENDED } from './messages';
 import { useSessionStore } from './session-store';
-import { clearRefreshToken, readRefreshToken, saveRefreshToken } from './session-token';
+import {
+  clearRefreshToken,
+  readRefreshToken,
+  saveRefreshToken,
+  withRefreshLock,
+} from './session-token';
 
 async function persist(res: CredentialSession): Promise<void> {
   // 웹 응답에는 토큰이 없다 — 쿠키로 받았다
@@ -54,7 +59,7 @@ async function refresh(): Promise<boolean> {
     return false;
   }
   try {
-    await persist(await sellerAuthApi.refresh(refreshToken));
+    await persist(await withRefreshLock(() => sellerAuthApi.refresh(refreshToken)));
     return true;
   } catch (e) {
     // 네트워크·서버 장애는 세션이 끝난 게 아니다 — 토큰을 남겨 다시 시도한다
@@ -136,7 +141,8 @@ export async function logout(): Promise<void> {
   const refreshToken = await readRefreshToken();
   try {
     // 웹은 쿠키로 서버 세션을 폐기하고 BE가 쿠키를 지운다
-    if (refreshToken || usesRefreshCookie()) await sellerAuthApi.logout(refreshToken);
+    if (refreshToken || usesRefreshCookie())
+      await withRefreshLock(() => sellerAuthApi.logout(refreshToken));
   } catch (e) {
     // 401(이미 끝난 세션) 등은 로컬만 비우면 된다
     if (usesRefreshCookie() && isTransientError(e)) throw e;
