@@ -1,7 +1,9 @@
-import { File, type UploadOptions, UploadType } from 'expo-file-system';
+import { type UploadOptions, UploadType } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import { ApiError } from '@/shared/api/errors';
+
+import { createUploadFile } from './upload-file';
 
 /** schema.graphql의 UploadPurpose. codegen은 문서가 쓰는 타입만 내놓아 여기 적는다 */
 export type UploadPurpose = 'PRODUCT_IMAGE' | 'STORE_IMAGE' | 'BANNER_IMAGE';
@@ -25,7 +27,7 @@ export interface PresignInput {
 /** sellerCreateUploadUrl 호출은 feature가 넣는다 — shared는 GraphQL 문서를 갖지 않는다 */
 export type Presign = (input: PresignInput) => Promise<{ uploadUrl: string; publicUrl: string }>;
 
-interface UploadFile {
+export interface UploadFile {
   size: number | null;
   upload(url: string, options?: UploadOptions): Promise<{ status: number }>;
 }
@@ -34,7 +36,8 @@ interface UploadFile {
 export interface UploadDeps {
   /** 긴 변 ≤1600px·JPEG 0.85로 다시 저장한 파일의 uri */
   shrink: (image: PickedImage) => Promise<string>;
-  createFile: (uri: string) => UploadFile;
+  /** 웹은 uri를 Blob으로 읽어야 해서 비동기다 */
+  createFile: (uri: string) => UploadFile | Promise<UploadFile>;
 }
 
 /** 긴 변 기준 축소 치수. 이미 작으면 null(비율 유지는 manipulator가 한다). */
@@ -57,7 +60,7 @@ async function shrinkWithExpo(image: PickedImage): Promise<string> {
 
 const DEFAULT_DEPS: UploadDeps = {
   shrink: shrinkWithExpo,
-  createFile: (uri) => new File(uri),
+  createFile: createUploadFile,
 };
 
 /**
@@ -71,7 +74,7 @@ export async function uploadImage(
   deps: UploadDeps = DEFAULT_DEPS,
 ): Promise<string> {
   const uri = await deps.shrink(image);
-  const file = deps.createFile(uri);
+  const file = await deps.createFile(uri);
   const size = file.size ?? 0;
   if (size < 1) throw new ApiError('빈 파일입니다.', 'BAD_USER_INPUT', null, 400);
   if (size > MAX_BYTES)
