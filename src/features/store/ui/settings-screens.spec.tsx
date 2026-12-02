@@ -1,8 +1,10 @@
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useQuery } from '@tanstack/react-query';
 import { Slot } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { HttpResponse, graphql } from 'msw';
+import { Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { homeKeys } from '@/features/home';
@@ -13,6 +15,7 @@ import { server } from '@/test/msw/server';
 import { createTestQueryClient, Providers } from '@/test/render';
 
 import { storeKeys } from '../api/queryKeys';
+import { STORE_COPY } from '../model/messages';
 import { StoreBasicInfoScreen } from './basic-info-screen';
 import { StorePickupPolicyScreen } from './pickup-policy-screen';
 import { StoreMenuScreen } from './store-menu-screen';
@@ -23,14 +26,33 @@ jest.mock('sonner-native', () => ({
   toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), dismiss: jest.fn() }),
 }));
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
+/** manipulate 체인 기록. gate를 두면 그 Promise가 끝날 때까지 renderAsync가 멈춘다 */
+const mockManip = { ops: [] as unknown[], gate: null as Promise<void> | null };
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
   ImageManipulator: {
-    manipulate: () => ({
-      resize: jest.fn(),
-      renderAsync: () =>
-        Promise.resolve({ saveAsync: () => Promise.resolve({ uri: 'file:///cache/logo.jpg' }) }),
-    }),
+    manipulate: () => {
+      const context = {
+        crop: (rect: unknown) => {
+          mockManip.ops.push({ crop: rect });
+          return context;
+        },
+        resize: (size: unknown) => {
+          mockManip.ops.push({ resize: size });
+          return context;
+        },
+        renderAsync: async () => {
+          await mockManip.gate;
+          return {
+            saveAsync: (options: unknown) => {
+              mockManip.ops.push({ save: options });
+              return Promise.resolve({ uri: 'file:///cache/logo.jpg' });
+            },
+          };
+        },
+      };
+      return context;
+    },
   },
 }));
 
@@ -301,6 +323,55 @@ describe('기본 정보', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('BAD_USER_INPUT이 아닌 저장 오류는 토스트로 알린다', async () => {
+    server.use(
+      myStore(),
+      fail('SellerStoreUpdateBasicInfo', 'STORE_NOT_FOUND', 'store not found', 'NOT_FOUND'),
+    );
+    regionData();
+    await open('/store/basic-info');
+    await fireEvent.changeText(await screen.findByLabelText('전화번호'), '010-0000-0000');
+    await fireEvent.press(saveButton());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('매장 정보를 찾을 수 없습니다.'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('매장 정보를 못 받으면 다시 시도로 다시 불러온다', async () => {
+    let calls = 0;
+    server.use(
+      graphql.query('SellerStoreMyStore', () =>
+        ++calls === 1
+          ? HttpResponse.json({
+              data: null,
+              errors: [
+                graphqlError({
+                  message: 'boom',
+                  code: 'INTERNAL_ERROR',
+                  classification: 'INTERNAL_SERVER_ERROR',
+                  statusCode: 500,
+                }),
+              ],
+            })
+          : HttpResponse.json({ data: { sellerMyStore: STORE } }),
+      ),
+    );
+    regionData();
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByDisplayValue('해즈 케이크')).toBeTruthy();
+    expect(calls).toBe(2);
+  });
+
+  it('주소를 누르면 지역 시트를 연다', async () => {
+    const present = jest.spyOn(BottomSheetModal.prototype, 'present');
+    server.use(myStore());
+    regionData();
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '주소' }));
+    expect(present).toHaveBeenCalledTimes(1);
+    present.mockRestore();
+  });
+
   it('광역 → 시군구로 지역을 고르면 주소 단위를 바꾸고 이전 동을 비운다', async () => {
     server.use(myStore());
     regionData();
@@ -407,6 +478,120 @@ describe('기본 정보', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('파일이 너무 큽니다.'));
     expect(screen.queryByLabelText('매장 로고')).toBeNull();
     expect(saveButton()).toBeDisabled();
+  });
+
+  it('로고 선택을 취소하면 아무것도 올리지 않는다', async () => {
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockResolvedValueOnce({ canceled: true, assets: null } as never);
+    server.use(myStore());
+    regionData();
+    const presign = record('SellerStoreCreateUploadUrl', () => ({}));
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '로고 변경' }));
+    await waitFor(() => expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1));
+    expect(presign).toEqual([]);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '로고 변경' })).toBeEnabled();
+  });
+
+  it('고른 사진을 열지 못하면 토스트로 알리고 올리지 않는다', async () => {
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('Unsupported file type'));
+    server.use(myStore());
+    regionData();
+    const presign = record('SellerStoreCreateUploadUrl', () => ({}));
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '로고 변경' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+    );
+    expect(presign).toEqual([]);
+    expect(screen.getByRole('button', { name: '로고 변경' })).toBeEnabled();
+  });
+
+  it('선택기가 고른 파일을 읽는 동안 다시 눌러도 한 번만 연다', async () => {
+    let pick!: (result: unknown) => void;
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockReturnValueOnce(new Promise((resolve) => (pick = resolve)) as never)
+      .mockResolvedValueOnce({ canceled: true, assets: null } as never);
+    server.use(myStore());
+    regionData();
+    await open('/store/basic-info');
+    const button = await screen.findByRole('button', { name: '로고 변경' });
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+    expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    await act(() => Promise.resolve(pick({ canceled: true, assets: null })));
+    await fireEvent.press(button);
+    expect(launchImageLibraryAsync).toHaveBeenCalledTimes(2);
+  });
+
+  describe('웹', () => {
+    beforeEach(() => {
+      mockManip.ops = [];
+      mockManip.gate = null;
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('가운데 정사각형 자르기를 업로드 중 표시 안에서 한 체인으로 하고, 미리보기는 올린 주소다', async () => {
+      let render!: () => void;
+      mockManip.gate = new Promise((resolve) => (render = resolve));
+      mockFileSizes.set('file:///cache/logo.jpg', 1234);
+      jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({
+        canceled: false,
+        assets: [{ uri: 'blob:http://local.test/a', width: 1200, height: 800 }],
+      } as never);
+      server.use(myStore());
+      regionData();
+      record('SellerStoreCreateUploadUrl', () => ({
+        sellerCreateUploadUrl: {
+          uploadUrl: 'https://s3.test/put',
+          publicUrl: 'https://cdn.test/l.jpg',
+        },
+      }));
+      await open('/store/basic-info');
+      const button = await screen.findByRole('button', { name: '로고 변경' });
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await fireEvent.press(button);
+
+      expect(await screen.findByText(STORE_COPY.logoUploading)).toBeTruthy();
+      expect(button).toBeDisabled();
+      expect(mockManip.ops).toEqual([
+        { crop: { originX: 200, originY: 0, width: 800, height: 800 } },
+      ]);
+
+      await act(() => Promise.resolve(render()));
+      expect(await screen.findByLabelText('매장 로고')).toHaveProp('source', [
+        { uri: 'https://cdn.test/l.jpg' },
+      ]);
+      expect(mockManip.ops).toEqual([
+        { crop: { originX: 200, originY: 0, width: 800, height: 800 } },
+        { save: { format: 'jpeg', compress: 0.85 } },
+      ]);
+      expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it('열지 못한 사진(0×0)은 자르지 않고 사진을 열 수 없다고 알리며 로고를 바꾸지 않는다', async () => {
+      jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({
+        canceled: false,
+        assets: [{ uri: 'blob:http://local.test/a', width: 0, height: 0 }],
+      } as never);
+      server.use(myStore());
+      regionData();
+      const presign = record('SellerStoreCreateUploadUrl', () => ({}));
+      await open('/store/basic-info');
+      const button = await screen.findByRole('button', { name: '로고 변경' });
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await fireEvent.press(button);
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+      );
+      expect(mockManip.ops).toEqual([]);
+      expect(presign).toEqual([]);
+      expect(screen.queryByLabelText('매장 로고')).toBeNull();
+      expect(button).toBeEnabled();
+    });
   });
 });
 

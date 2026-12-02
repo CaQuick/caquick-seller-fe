@@ -19,7 +19,12 @@ export function CreateImages({ error }: { error?: string }) {
   const remove = useDraftStore((s) => s.removeImage);
 
   const add = async () => {
-    const picked = await pickImages(MAX_IMAGES - useDraftStore.getState().draft.images.length);
+    const picked = await pickImages(
+      MAX_IMAGES - useDraftStore.getState().draft.images.length,
+    ).catch((e: unknown) => {
+      showToast.error(messageFor(e));
+      return [];
+    });
     const added = useDraftStore.getState().addImages(picked);
     await Promise.all(added.map((img) => upload(img.key)));
   };

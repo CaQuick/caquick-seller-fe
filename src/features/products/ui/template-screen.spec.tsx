@@ -3,6 +3,7 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import { HttpResponse, graphql } from 'msw';
 import type * as MockReact from 'react';
 import type * as MockRN from 'react-native';
+import { Platform } from 'react-native';
 import { type PanGesture, State } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { toast } from 'sonner-native';
@@ -150,6 +151,7 @@ describe('ProductCustomTemplateScreen', () => {
   beforeEach(() => {
     jest.mocked(toast.error).mockClear();
     jest.mocked(toast.success).mockClear();
+    jest.mocked(launchImageLibraryAsync).mockClear();
     mockFileSizes.set('file:///cache/p.jpg', 2048);
   });
 
@@ -171,6 +173,52 @@ describe('ProductCustomTemplateScreen', () => {
     expect(calls.SellerProductUpsertTemplate).toEqual([
       { input: { productId: '7', baseImageUrl: 'https://cdn/1.jpg', isActive: true } },
     ]);
+  });
+
+  it('베이스 이미지 선택기가 실패하면 토스트로 알리고 올리지 않는다', async () => {
+    const calls = serve(null);
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('Unsupported file type'));
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '이미지 추가 (0/1)' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+    );
+    expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
+    expect(screen.getByRole('button', { name: '이미지 추가 (0/1)' })).toBeEnabled();
+  });
+
+  describe('웹', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('열지 못한 베이스 이미지(0×0)는 사진을 열 수 없다고 알리고 올리지 않는다', async () => {
+      const calls = serve(null);
+      jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({
+        canceled: false,
+        assets: [{ uri: 'blob:http://local.test/a', width: 0, height: 0 }],
+      } as never);
+      await open();
+      const add = await screen.findByRole('button', { name: '이미지 추가 (0/1)' });
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await fireEvent.press(add);
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+      );
+      expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
+      expect(screen.getByText(TEMPLATE_COPY.needBase)).toBeTruthy();
+      expect(screen.getByRole('button', { name: '이미지 추가 (0/1)' })).toBeEnabled();
+    });
+  });
+
+  it('베이스 이미지 선택을 취소하면 올리지 않는다', async () => {
+    const calls = serve(null);
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockResolvedValueOnce({ canceled: true, assets: null } as never);
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '이미지 추가 (0/1)' }));
+    await waitFor(() => expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1));
+    expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
+    expect(screen.getByText(TEMPLATE_COPY.needBase)).toBeTruthy();
   });
 
   it('슬롯을 박스와 카드로 그리고, 위치가 없는 슬롯은 기본 자리에 둔다', async () => {
