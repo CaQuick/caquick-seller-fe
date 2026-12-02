@@ -5,12 +5,11 @@ import { toast } from 'sonner-native';
 import { ApiError, getSessionHooks, refreshOnce, resetSessionHooks } from '@/shared/api';
 import { AUTH_URL } from '@/shared/config/env';
 import { mockSecureStore } from '@/test/mocks';
-import { restError, restOk } from '@/test/msw/graphql';
+import { captureRest, restError, restOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 
 import { SESSION_ENDED } from './messages';
 import {
-  REFRESH_TOKEN_KEY,
   bootstrap,
   changePassword,
   installSessionHooks,
@@ -19,6 +18,7 @@ import {
   onBeforeLogout,
 } from './session';
 import { useSessionStore } from './session-store';
+import { REFRESH_TOKEN_KEY } from './session-token';
 
 jest.mock('expo-router', () => ({ router: { replace: jest.fn() } }));
 jest.mock('sonner-native', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
@@ -79,6 +79,21 @@ describe('session', () => {
       expect(useSessionStore.getState().status).toBe('anonymous');
       expect(calls).toHaveLength(0);
       expect(loadMe).not.toHaveBeenCalled();
+    });
+
+    it('반증: 앱은 저장된 토큰을 바디에 싣고 X-Client: mobile로 보내며 쿠키는 싣지 않는다', async () => {
+      mockSecureStore.set(REFRESH_TOKEN_KEY, 'rt');
+      const refresh = captureRest('/seller/refresh', () => HttpResponse.json(session()));
+      server.use(refresh.handler);
+      expect(await bootstrap(loadMe)).toBe('ready');
+      expect(refresh.sent).toEqual([
+        {
+          xClient: 'mobile',
+          credentials: 'same-origin',
+          authorization: null,
+          body: { refreshToken: 'rt' },
+        },
+      ]);
     });
 
     it('refresh에 성공하면 새 토큰으로 바꿔 두고 계정을 조회한다', async () => {
@@ -242,6 +257,21 @@ describe('session', () => {
       unsubscribe();
       offs.forEach((off) => off());
       expect(order).toEqual(['first:at', 'second', 'server', 'clear']);
+    });
+
+    it('반증: 앱은 저장된 토큰을 바디에 실어 서버 세션을 폐기한다', async () => {
+      mockSecureStore.set(REFRESH_TOKEN_KEY, 'rt');
+      const out = captureRest('/seller/logout');
+      server.use(out.handler);
+      await logout();
+      expect(out.sent).toEqual([
+        {
+          xClient: 'mobile',
+          credentials: 'same-origin',
+          authorization: null,
+          body: { refreshToken: 'rt' },
+        },
+      ]);
     });
 
     it('등록을 풀면 다음 로그아웃에서 부르지 않는다', async () => {

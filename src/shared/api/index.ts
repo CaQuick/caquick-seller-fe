@@ -6,6 +6,7 @@ export {
   messageFor,
 } from './errors';
 export { gqlRequest } from './graphql-client';
+export { usesRefreshCookie } from './headers';
 export { type CredentialSession, sellerAuthApi } from './rest-client';
 export { bindOnlineManager } from './online';
 export { getSessionHooks, refreshOnce, registerSessionHooks, resetSessionHooks } from './session';

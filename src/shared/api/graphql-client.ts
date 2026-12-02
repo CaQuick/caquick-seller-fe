@@ -47,7 +47,7 @@ async function send<TResult, TVariables>(
 }
 
 /**
- * GraphQL 요청 1건. 쿠키 없음, X-Client: mobile.
+ * GraphQL 요청 1건. Bearer만 쓰고 쿠키는 싣지 않는다(앱은 X-Client: mobile).
  * 인증 만료(HTTP 401 또는 errors.classification=UNAUTHENTICATED)면 refresh 1회 뒤 재시도, 그래도 실패면 ApiError(UNAUTHENTICATED).
  * 세션 상태를 바꾸는 403 코드(비밀번호 변경 필요·정지·계정 유형)는 onForbidden을 한 번 부른 뒤 던진다 — 화면은 문구만 보여 준다.
  */

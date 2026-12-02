@@ -1,7 +1,8 @@
 import { HttpResponse, http } from 'msw';
+import { Platform } from 'react-native';
 
 import { AUTH_URL } from '@/shared/config/env';
-import { restError, restOk } from '@/test/msw/graphql';
+import { captureRest, restError, restOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 
 import { ApiError } from './errors';
@@ -31,27 +32,59 @@ describe('authRequest', () => {
     expect(credentials).not.toBe('include');
   });
 
-  it('refresh·logout은 바디로 refreshToken을 보내고 Authorization은 붙이지 않는다', async () => {
-    registerSessionHooks({ getAccessToken: () => 'tok' });
-    const seen: { path: string; body: unknown; auth: string | null }[] = [];
-    server.use(
-      http.post(`${AUTH_URL}/seller/:action`, async ({ request, params }) => {
-        seen.push({
-          path: String(params.action),
-          body: await request.json(),
-          auth: request.headers.get('authorization'),
-        });
-        return params.action === 'logout'
-          ? new HttpResponse(null, { status: 204 })
-          : HttpResponse.json({ accessToken: 'new', refreshToken: 'r2' });
-      }),
+  describe('플랫폼별 refresh 토큰 전송', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const session = () => HttpResponse.json({ accessToken: 'a' });
+
+    // 반증: 앱은 지금처럼 X-Client·바디 토큰이고 쿠키를 싣지 않는다. Authorization은 어느 쪽도 붙이지 않는다
+    it.each([
+      ['ios', 'mobile', 'same-origin', 'r1', { refreshToken: 'r1' }],
+      ['android', 'mobile', 'same-origin', 'r1', { refreshToken: 'r1' }],
+      ['web', null, 'include', null, undefined],
+    ] as const)(
+      '%s: refresh·logout은 X-Client %s·credentials %s로 보낸다',
+      async (os, xClient, credentials, token, body) => {
+        jest.replaceProperty(Platform, 'OS', os);
+        registerSessionHooks({ getAccessToken: () => 'tok' });
+        const refresh = captureRest('/seller/refresh', session);
+        const logout = captureRest('/seller/logout');
+        server.use(refresh.handler, logout.handler);
+        await sellerAuthApi.refresh(token);
+        await sellerAuthApi.logout(token);
+        const expected = { xClient, credentials, authorization: null, body };
+        expect([...refresh.sent, ...logout.sent]).toEqual([expected, expected]);
+      },
     );
-    await expect(sellerAuthApi.refresh('r1')).resolves.toMatchObject({ accessToken: 'new' });
-    await expect(sellerAuthApi.logout('r1')).resolves.toBeUndefined();
-    expect(seen).toEqual([
-      { path: 'refresh', body: { refreshToken: 'r1' }, auth: null },
-      { path: 'logout', body: { refreshToken: 'r1' }, auth: null },
-    ]);
+
+    it.each([
+      ['ios', 'mobile', 'same-origin'],
+      ['web', null, 'include'],
+    ] as const)(
+      '%s: 로그인·비밀번호 변경은 X-Client %s·credentials %s로 보낸다',
+      async (os, xClient, credentials) => {
+        jest.replaceProperty(Platform, 'OS', os);
+        registerSessionHooks({ getAccessToken: () => 'tok' });
+        const login = captureRest('/seller/login', session);
+        const change = captureRest('/seller/change-password', () =>
+          HttpResponse.json({ ok: true }),
+        );
+        server.use(login.handler, change.handler);
+        await sellerAuthApi.login({ username: 'u', password: 'p' });
+        await sellerAuthApi.changePassword({ currentPassword: 'a', newPassword: 'b' });
+        expect(login.sent).toEqual([
+          { xClient, credentials, authorization: null, body: { username: 'u', password: 'p' } },
+        ]);
+        expect(change.sent).toEqual([
+          {
+            xClient,
+            credentials,
+            authorization: 'Bearer tok',
+            body: { currentPassword: 'a', newPassword: 'b' },
+          },
+        ]);
+      },
+    );
   });
 
   it('204는 undefined', async () => {

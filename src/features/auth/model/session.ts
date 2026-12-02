@@ -1,5 +1,4 @@
 import { router } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
 
 import {
   ApiError,
@@ -10,29 +9,30 @@ import {
   refreshOnce,
   registerSessionHooks,
   sellerAuthApi,
+  usesRefreshCookie,
 } from '@/shared/api';
 import { showToast } from '@/shared/ui';
 
 import { SESSION_ENDED } from './messages';
 import { useSessionStore } from './session-store';
-
-export const REFRESH_TOKEN_KEY = 'caquick.refreshToken';
+import { clearRefreshToken, readRefreshToken, saveRefreshToken } from './session-token';
 
 async function persist(res: CredentialSession): Promise<void> {
-  await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, res.refreshToken);
+  // 웹 응답에는 토큰이 없다 — 쿠키로 받았다
+  if (res.refreshToken) await saveRefreshToken(res.refreshToken);
   useSessionStore.getState().setSession(res);
 }
 
 let ending: Promise<void> | null = null;
 
 /**
- * 기기의 세션 흔적을 지운다(SecureStore → 스토어 순, 스토어가 비면 루트가 ws·캐시를 정리한다).
+ * 기기의 세션 흔적을 지운다(저장한 refresh 토큰 → 스토어 순, 스토어가 비면 루트가 ws·캐시를 정리한다).
  * 동시에 여러 403이 와도 정리·안내는 한 번이고, 이미 끝난 세션이면 안내를 반복하지 않는다.
  */
 function endSession(notice?: string): Promise<void> {
   ending ??= (async () => {
     const notify = notice !== undefined && useSessionStore.getState().status !== 'anonymous';
-    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+    await clearRefreshToken();
     useSessionStore.getState().clear();
     if (notify) showToast.error(notice);
   })().finally(() => {
@@ -47,8 +47,9 @@ function noticeFor(error: unknown): string | undefined {
 }
 
 async function refresh(): Promise<boolean> {
-  const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-  if (!refreshToken) {
+  const refreshToken = await readRefreshToken();
+  // 웹은 쿠키가 있는지 JS가 알 수 없어 서버에 물어본다
+  if (!refreshToken && !usesRefreshCookie()) {
     useSessionStore.getState().clear();
     return false;
   }
@@ -86,7 +87,7 @@ export function installSessionHooks(): void {
 export type BootResult = 'ready' | 'offline';
 
 /**
- * 세션을 확정한다: 저장된 refreshToken으로 refresh 1회 → 변경 강제가 아니면 계정 조회(loadMe).
+ * 세션을 확정한다: refresh 1회(앱은 저장된 토큰, 웹은 쿠키) → 변경 강제가 아니면 계정 조회(loadMe).
  * 네트워크·서버 장애면 토큰을 남긴 채 'offline'을 돌려주고, 다시 부르면 끝난 단계는 건너뛴다.
  */
 export async function bootstrap(loadMe: () => Promise<unknown>): Promise<BootResult> {
@@ -129,9 +130,10 @@ export async function logout(): Promise<void> {
       // 정리 실패가 로그아웃을 막지 않는다
     }
   }
-  const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+  const refreshToken = await readRefreshToken();
   try {
-    if (refreshToken) await sellerAuthApi.logout(refreshToken);
+    // 웹은 쿠키로 서버 세션을 폐기하고 BE가 쿠키를 지운다
+    if (refreshToken || usesRefreshCookie()) await sellerAuthApi.logout(refreshToken);
   } catch {
     // 로컬 정리가 우선
   } finally {
