@@ -1,6 +1,11 @@
-# infra — 맥미니 릴리즈 호스트
+# infra — 맥미니 릴리즈·웹 호스트
 
-판매자 앱은 서버가 없다. `main` 머지마다 맥미니(셀프호스트 러너 `macmini-seller`)가 `eas build --local`로 네이티브를 빌드하고, 스토어 계정이 있으면 `eas submit`, 그리고 `eas update`(OTA)를 발행한다. PR 검사(`CI`)는 GitHub ubuntu 러너에서 돈다.
+판매자 앱에는 서버 코드가 없다. 데이터는 전부 BE API에서 오고, 이 맥미니(셀프호스트 러너 `macmini-seller`)는 두 가지를 맡는다.
+
+- 네이티브 릴리즈: `main` 머지마다 `eas build --local`로 네이티브를 빌드하고, 스토어 계정이 있으면 `eas submit`, 그리고 `eas update`(OTA)를 발행한다.
+- 웹 서빙: 같은 코드의 웹 export를 nginx 정적 이미지로 띄워 `seller.caquick.com`에 내보낸다([웹](#웹) 절).
+
+PR 검사(`CI`)와 웹 이미지 빌드는 GitHub 러너에서 돈다.
 
 ## 흐름
 
@@ -145,6 +150,8 @@ base64 < ~/caquick-secrets/seller/google-services.json | tr -d '\n' \
 | `GOOGLE_SERVICES_JSON_BASE64`                                    | secret      | Android 푸시 | 경고 후 진행, Android 푸시 토큰 등록 실패      |
 | `PLAY_SERVICE_ACCOUNT_JSON_BASE64`                               | secret      | 선택         | Android submit 건너뜀, 원장은 `built/`         |
 | `DISCORD_WEBHOOK_URL`                                            | secret      | 선택         | 알림 생략                                      |
+| `SELLER_WEB_DEPLOY_DIR`                                          | variable    | 선택         | `/Users/cha/caquick-seller-web-deploy`         |
+| `SELLER_WEB_HOST_PORT`                                           | variable    | 선택         | `8091`(웹 진단 포트)                           |
 | `CODECOV_TOKEN`                                                  | repo secret | 선택         | CI 업로드 생략                                 |
 
 `ASC_API_KEY_ID`·`ASC_API_ISSUER_ID`·`ASC_APP_ID`는 `eas.json`의 `submit.production.ios`에도 적어야 한다(지금은 `TODO_*`). 시크릿이 생기면 다음 main 머지(또는 `force_build`)에서 `shipped/` 원장이 비어 있어 스토어 빌드+제출이 한 번 자동으로 돈다.
@@ -178,4 +185,54 @@ gh run list -R CaQuick/caquick-seller-fe -w Release -L 5
 git ls-remote --tags https://github.com/CaQuick/caquick-seller-fe 'built/*' 'shipped/*'
 lsof -nP -iTCP:47391 -sTCP:LISTEN          # 호스트 락 보유자(없으면 비어 있음)
 launchctl list | grep actions.runner        # 러너 3개(be·admin·seller)
+```
+
+## 웹
+
+판매자 웹(`https://seller.caquick.com`)은 nginx 정적 이미지 1개다. BE compose(프로젝트 `caquick`)의 네트워크 `caquick_default`에 external로 참여하고, BE 쪽 cloudflared가 `seller.caquick.com → http://caquick-seller-web:80`으로 라우팅한다. 인바운드 포트는 열지 않는다. 관리자 FE(`caquick-admin`, 8090)와 같은 구조다.
+
+| 파일                         | 역할                                                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `Dockerfile`·`.dockerignore` | `pnpm install` → `expo export --platform web`(`.env.production`의 `EXPO_PUBLIC_*`) → `nginx:1.27-alpine`          |
+| `infra/nginx.conf`           | SPA 폴백, `/healthz`, gzip(js·css·json·svg·otf), `/_expo/static/`·`/assets/` 1년 immutable, `index.html` no-cache |
+| `infra/security-headers.inc` | CSP·X-Frame-Options·Permissions-Policy·X-Robots-Tag 등. 지시어 1개 = 1줄(따옴표 안 줄바꿈은 cloudflared 502)      |
+| `infra/web-compose.yml`      | 서비스 `web`(컨테이너 `caquick-seller-web`), 진단용 `127.0.0.1:8091`, 메모리 64m                                  |
+| `infra/web-deploy.sh`        | pull → up → healthy 대기(90초) → 이미지 정리. healthy가 안 되면 비영 종료로 잡을 실패시킨다                       |
+
+### 흐름
+
+`main` push → `CI` 성공 → `Web Image`(`.github/workflows/web-image.yml`) → `Web Deploy`(`web-deploy.yml`) → Discord.
+
+- `Web Image`: ubuntu-24.04-arm에서 linux/arm64로 빌드해 `ghcr.io/caquick/caquick-seller-web:<커밋 sha 40자>`로 push한다. PR에서는 빌드만 한다(Dockerfile 게이트).
+- `Web Deploy`: 러너 `macmini-seller`, Environment `production`. 배포 디렉터리(`SELLER_WEB_DEPLOY_DIR`)에 `web-compose.yml`·`web-deploy.sh`를 복사하고 `.env`(`IMAGE`·`IMAGE_TAG`·`SELLER_WEB_HOST_PORT`, 600)를 쓴 뒤 `web-deploy.sh`를 돌린다.
+  - main 끝이 아닌 커밋의 이미지는 자동 배포하지 않는다.
+  - 맥 docker CLI의 키체인 helper를 피하려고 잡 전용 `DOCKER_CONFIG`로 GHCR에 로그인한다(BE·관리자와 같은 방식).
+  - pull·up뿐이라 호스트 락은 잡지 않는다.
+- **러너 공유**: `Release`와 같은 러너다. 러너는 잡을 하나씩 돌리므로 네이티브 빌드가 도는 릴리즈에서는 웹 배포가 그 뒤로 줄을 선다(네이티브 빌드 약 20분). OTA만 나가는 릴리즈는 몇 분이면 끝난다.
+
+### 처음 한 번
+
+1. BE compose가 떠 있어야 한다(네트워크 `caquick_default`).
+2. 첫 `Web Image` push가 GHCR 패키지 `caquick-seller-web`을 만든다. 패키지 설정에서 이 레포와 연결돼 있는지(이미지 라벨 `org.opencontainers.image.source`)와 Actions 접근에 `caquick-seller-fe`가 있는지 본다. 없으면 `Web Deploy`의 pull이 거부된다.
+3. Cloudflare 터널 ingress에 `seller.caquick.com` → `http://caquick-seller-web:80`을 넣고, DNS에 CNAME(프록시)을 추가한다.
+
+### 롤백
+
+Actions → `Web Deploy` → Run workflow(main)에 `image_tag` = 되돌릴 커밋의 전체 sha. 그 sha의 main push `CI`가 성공한 기록이 없으면 잡이 실패하고, 이미지가 GHCR에 없으면 pull에서 실패한다. 웹은 OTA·스토어와 따로 되돌아간다.
+
+### 점검
+
+```bash
+curl -s http://127.0.0.1:8091/healthz                     # ok
+curl -sI http://127.0.0.1:8091/orders/1 | grep -i -E 'content-security-policy|x-robots-tag|cache-control'
+docker compose -f /Users/cha/caquick-seller-web-deploy/web-compose.yml ps
+gh run list -R CaQuick/caquick-seller-fe -w 'Web Deploy' -L 5
+```
+
+로컬에서 이미지를 확인할 때는 다른 이름·포트를 쓰고 끝나면 지운다.
+
+```bash
+~/caquick-wt/run-locked.sh docker build -t caquick-seller-web:local-test .
+docker run -d --name seller-web-test -p 127.0.0.1:18091:80 caquick-seller-web:local-test
+docker rm -f seller-web-test && docker rmi caquick-seller-web:local-test
 ```

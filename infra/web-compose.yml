@@ -1,0 +1,32 @@
+# 판매자 웹 운영 compose(맥미니). BE compose(프로젝트 caquick)의 네트워크에 external로 참여해 기존 cloudflared가
+# seller.caquick.com → http://caquick-seller-web:80 으로 라우팅한다. 인바운드 포트는 열지 않는다(진단용 127.0.0.1만).
+# 값은 .env: 배포 잡이 IMAGE·IMAGE_TAG를 쓴다. 롤백은 Web Deploy를 이전 sha로 수동 실행.
+name: caquick-seller-web
+
+services:
+  web:
+    image: ${IMAGE:?ghcr.io/caquick/caquick-seller-web}:${IMAGE_TAG:?commit sha}
+    container_name: caquick-seller-web
+    restart: unless-stopped
+    networks:
+      caquick:
+        aliases: [caquick-seller-web]
+    ports:
+      - '127.0.0.1:${SELLER_WEB_HOST_PORT:-8091}:80'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/healthz']
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+networks:
+  caquick:
+    external: true
+    name: ${BE_NETWORK:-caquick_default}
