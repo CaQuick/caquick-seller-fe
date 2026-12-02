@@ -229,10 +229,13 @@ docker compose -f /Users/cha/caquick-seller-web-deploy/web-compose.yml ps
 gh run list -R CaQuick/caquick-seller-fe -w 'Web Deploy' -L 5
 ```
 
-로컬에서 이미지를 확인할 때는 다른 이름·포트를 쓰고 끝나면 지운다.
+로컬에서 이미지를 확인할 때는 다른 이름·포트를 쓰고 끝나면 지운다. 로컬 BE에 붙이려면 빌드 인자로 주소를 넣고(비우면 `.env.production`), CSP `connect-src`에 같은 주소를 더한 헤더 파일을 `-v`로 덮어쓴다. 로컬 BE는 `FRONTEND_BASE_URL`에 `http://localhost:18091`을 넣어 띄운다.
 
 ```bash
-~/caquick-wt/run-locked.sh docker build -t caquick-seller-web:local-test .
-docker run -d --name seller-web-test -p 127.0.0.1:18091:80 caquick-seller-web:local-test
+~/caquick-wt/run-locked.sh docker build -t caquick-seller-web:local-test \
+  --build-arg API_BASE_URL=http://localhost:4100 --build-arg WS_URL=ws://localhost:4100/graphql .
+sed 's#connect-src #connect-src http://localhost:4100 ws://localhost:4100 #' infra/security-headers.inc > /tmp/seller-web-local.inc
+docker run -d --name seller-web-test -p 127.0.0.1:18091:80 \
+  -v /tmp/seller-web-local.inc:/etc/nginx/conf.d/security-headers.inc:ro caquick-seller-web:local-test
 docker rm -f seller-web-test && docker rmi caquick-seller-web:local-test
 ```
