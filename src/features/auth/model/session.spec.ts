@@ -5,12 +5,11 @@ import { toast } from 'sonner-native';
 import { ApiError, getSessionHooks, refreshOnce, resetSessionHooks } from '@/shared/api';
 import { AUTH_URL } from '@/shared/config/env';
 import { mockSecureStore } from '@/test/mocks';
-import { restError, restOk } from '@/test/msw/graphql';
+import { captureRest, restError, restOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 
 import { SESSION_ENDED } from './messages';
 import {
-  REFRESH_TOKEN_KEY,
   bootstrap,
   changePassword,
   installSessionHooks,
@@ -19,6 +18,7 @@ import {
   onBeforeLogout,
 } from './session';
 import { useSessionStore } from './session-store';
+import { REFRESH_TOKEN_KEY } from './session-token';
 
 jest.mock('expo-router', () => ({ router: { replace: jest.fn() } }));
 jest.mock('sonner-native', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
@@ -69,6 +69,16 @@ describe('session', () => {
     expect(getSessionHooks().getAccessToken()).toBe('at');
   });
 
+  it('getAccessTokenExpiresAt은 스토어의 만료 시각을 돌려준다(모르면 null)', () => {
+    expect(getSessionHooks().getAccessTokenExpiresAt()).toBeNull();
+    jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    useSessionStore
+      .getState()
+      .setSession({ accessToken: 'at', mustChangePassword: false, expiresInSeconds: 900 });
+    expect(getSessionHooks().getAccessTokenExpiresAt()).toBe(901_000);
+    jest.mocked(Date.now).mockRestore();
+  });
+
   describe('bootstrap', () => {
     const loadMe = jest.fn(() => Promise.resolve());
     beforeEach(() => loadMe.mockReset().mockResolvedValue(undefined));
@@ -79,6 +89,21 @@ describe('session', () => {
       expect(useSessionStore.getState().status).toBe('anonymous');
       expect(calls).toHaveLength(0);
       expect(loadMe).not.toHaveBeenCalled();
+    });
+
+    it('반증: 앱은 저장된 토큰을 바디에 싣고 X-Client: mobile로 보내며 쿠키는 싣지 않는다', async () => {
+      mockSecureStore.set(REFRESH_TOKEN_KEY, 'rt');
+      const refresh = captureRest('/seller/refresh', () => HttpResponse.json(session()));
+      server.use(refresh.handler);
+      expect(await bootstrap(loadMe)).toBe('ready');
+      expect(refresh.sent).toEqual([
+        {
+          xClient: 'mobile',
+          credentials: 'same-origin',
+          authorization: null,
+          body: { refreshToken: 'rt' },
+        },
+      ]);
     });
 
     it('refresh에 성공하면 새 토큰으로 바꿔 두고 계정을 조회한다', async () => {
@@ -244,6 +269,21 @@ describe('session', () => {
       expect(order).toEqual(['first:at', 'second', 'server', 'clear']);
     });
 
+    it('반증: 앱은 저장된 토큰을 바디에 실어 서버 세션을 폐기한다', async () => {
+      mockSecureStore.set(REFRESH_TOKEN_KEY, 'rt');
+      const out = captureRest('/seller/logout');
+      server.use(out.handler);
+      await logout();
+      expect(out.sent).toEqual([
+        {
+          xClient: 'mobile',
+          credentials: 'same-origin',
+          authorization: null,
+          body: { refreshToken: 'rt' },
+        },
+      ]);
+    });
+
     it('등록을 풀면 다음 로그아웃에서 부르지 않는다', async () => {
       const fn = jest.fn();
       onBeforeLogout(fn)();
@@ -251,10 +291,13 @@ describe('session', () => {
       expect(fn).not.toHaveBeenCalled();
     });
 
-    it('서버가 실패해도 로컬은 비운다', async () => {
+    it.each([
+      ['네트워크 장애', offline('/seller/logout')],
+      ['서버 5xx', restError('/seller/logout', 500, 'boom')],
+    ])('반증: 앱은 서버가 %s여도 로컬은 비운다(지우면 토큰이 남지 않는다)', async (_, handler) => {
       mockSecureStore.set(REFRESH_TOKEN_KEY, 'rt');
       useSessionStore.getState().setSession({ accessToken: 'at', mustChangePassword: false });
-      server.use(restError('/seller/logout', 500, 'boom'));
+      server.use(handler);
       await expect(logout()).resolves.toBeUndefined();
       expect(mockSecureStore.has(REFRESH_TOKEN_KEY)).toBe(false);
       expect(useSessionStore.getState().status).toBe('anonymous');

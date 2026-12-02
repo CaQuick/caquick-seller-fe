@@ -14,8 +14,9 @@ import {
   devLogin,
   devLoginMessage,
 } from './dev-login';
-import { REFRESH_TOKEN_KEY, installSessionHooks } from './session';
+import { installSessionHooks } from './session';
 import { useSessionStore } from './session-store';
+import { REFRESH_TOKEN_KEY } from './session-token';
 
 const token = { accessToken: 'dev-at', tokenType: 'Bearer', expiresInSeconds: 900 };
 

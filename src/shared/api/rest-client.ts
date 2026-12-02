@@ -1,7 +1,7 @@
 import { AUTH_URL } from '@/shared/config/env';
 
 import { ApiError, type FieldErrors, classifyStatus, isForbiddenCode } from './errors';
-import { requestHeaders } from './headers';
+import { requestHeaders, usesRefreshCookie } from './headers';
 import { getSessionHooks, refreshOnce } from './session';
 
 /** BE REST 에러 envelope(ApiResponseTemplate.ERROR). 로그인 성공 응답은 envelope 없이 본문 그대로다. */
@@ -15,7 +15,7 @@ interface RestErrorBody {
 
 export interface RestOptions {
   body?: unknown;
-  /** true면 Authorization 헤더를 붙인다(비밀번호 변경 등). 로그인·refresh·logout은 바디의 refreshToken만 쓴다. */
+  /** true면 Authorization 헤더를 붙인다(비밀번호 변경 등). 로그인·refresh·logout은 refresh 토큰(앱 바디·웹 쿠키)만 쓴다. */
   auth?: boolean;
 }
 
@@ -45,6 +45,8 @@ async function send(
     res = await fetch(`${AUTH_URL}${path}`, {
       method: 'POST',
       headers: requestHeaders(options.auth === true),
+      // 웹은 교차 출처라 include여야 refresh 쿠키를 받고 보낸다
+      ...(usesRefreshCookie() && { credentials: 'include' as const }),
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
@@ -55,7 +57,7 @@ async function send(
 }
 
 /**
- * `/auth/*` REST 호출. 쿠키 없음, 모든 요청에 X-Client: mobile.
+ * `/auth/*` REST 호출. 앱은 X-Client: mobile로 refresh 토큰을 바디로 주고받고, 웹은 쿠키로 주고받는다.
  * `auth: true` 요청이 입력 오류가 아닌 401이면 refresh 1회 뒤 재시도하고, 세션 상태를 바꾸는 403 코드는 onForbidden에 넘긴다.
  * 로그인·refresh 자체는 결과를 auth feature가 해석한다.
  */
@@ -85,26 +87,31 @@ export async function authRequest<T>(path: string, options: RestOptions = {}): P
   return body as T;
 }
 
-/** 로그인·refresh 응답(X-Client: mobile). refreshToken은 SecureStore에만 둔다. */
+/** 로그인·refresh 응답. refresh 토큰은 앱(X-Client: mobile)만 바디로 받고, 웹은 HttpOnly 쿠키로 받아 바디에 없다. */
 export interface CredentialSession {
   accessToken: string;
   tokenType: 'Bearer';
   expiresInSeconds: number;
   accountStatus: string;
   mustChangePassword: boolean;
-  refreshToken: string;
-  refreshExpiresAt: string;
+  refreshToken?: string;
+  refreshExpiresAt?: string;
 }
 
 /** 개발 빌드 전용 테스트 토큰. refresh 토큰이 없다 */
 type DevTokenSession = Pick<CredentialSession, 'accessToken' | 'tokenType' | 'expiresInSeconds'>;
 
+/** 앱은 저장한 토큰을 바디에 싣는다. 웹(null)은 바디 없이 쿠키만 보낸다 */
+const tokenBody = (refreshToken: string | null) =>
+  refreshToken === null ? undefined : { refreshToken };
+
 export const sellerAuthApi = {
   login: (body: { username: string; password: string }) =>
     authRequest<CredentialSession>('/seller/login', { body }),
-  refresh: (refreshToken: string) =>
-    authRequest<CredentialSession>('/seller/refresh', { body: { refreshToken } }),
-  logout: (refreshToken: string) => authRequest<void>('/seller/logout', { body: { refreshToken } }),
+  refresh: (refreshToken: string | null) =>
+    authRequest<CredentialSession>('/seller/refresh', { body: tokenBody(refreshToken) }),
+  logout: (refreshToken: string | null) =>
+    authRequest<void>('/seller/logout', { body: tokenBody(refreshToken) }),
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     authRequest<{ ok: boolean }>('/seller/change-password', { auth: true, body }),
   /** 운영 번들에서는 __DEV__ 상수 접기로 요청 경로째 빠진다 */

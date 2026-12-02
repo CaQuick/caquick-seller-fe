@@ -9,9 +9,12 @@ import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { BootSplash, useProactiveRefresh, useSessionStore } from '@/features/auth';
+import { chatsKeys } from '@/features/chats';
+import { homeKeys } from '@/features/home';
+import { ordersKeys } from '@/features/orders';
 import { usePushNotifications } from '@/features/push';
 import { useOtaUpdate } from '@/features/settings';
-import { bindOnlineManager, disposeWsClient } from '@/shared/api';
+import { bindOnlineManager, disposeWsClient, invalidateOnReconnect } from '@/shared/api';
 import { colors } from '@/shared/config/tokens';
 import { installWebFonts } from '@/shared/lib/web-fonts';
 import { AppToaster, PhoneColumn } from '@/shared/ui';
@@ -26,6 +29,9 @@ const queryClient = new QueryClient({
 // 포그라운드 복귀를 TanStack의 focus로, 기기 네트워크를 online으로 — RN에는 window 이벤트가 없다
 bindOnlineManager();
 AppState.addEventListener('change', (state) => focusManager.setFocused(state === 'active'));
+
+// 구독으로 갱신하는 주문·홈·채팅은 소켓이 끊긴 사이의 변경을 다시 불러와 따라잡는다(웹)
+invalidateOnReconnect(queryClient, [ordersKeys.all, homeKeys.all, chatsKeys.all]);
 
 // 세션이 끝나면(로그아웃·강제 해제) 구독 소켓을 끊고 판매자 데이터 캐시를 비운다
 useSessionStore.subscribe((s, prev) => {

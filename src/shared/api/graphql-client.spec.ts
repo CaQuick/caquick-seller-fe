@@ -1,4 +1,5 @@
 import { HttpResponse, graphql, http } from 'msw';
+import { Platform } from 'react-native';
 
 import { GRAPHQL_URL } from '@/shared/config/env';
 import { gqlError, gqlOk, graphqlError } from '@/test/msw/graphql';
@@ -10,7 +11,10 @@ import { PingDocument } from './ping';
 import { registerSessionHooks, resetSessionHooks } from './session';
 
 describe('gqlRequest', () => {
-  afterEach(() => resetSessionHooks());
+  afterEach(() => {
+    resetSessionHooks();
+    jest.restoreAllMocks();
+  });
 
   it('Bearer 토큰과 X-Client: mobile을 붙여 보내고 data를 돌려준다(쿠키 없음)', async () => {
     registerSessionHooks({ getAccessToken: () => 'tok-1' });
@@ -30,6 +34,24 @@ describe('gqlRequest', () => {
     expect(auth).toBe('Bearer tok-1');
     expect(xClient).toBe('mobile');
     expect(credentials).not.toBe('include');
+  });
+
+  it('웹은 X-Client 없이 Bearer만 보내고 쿠키는 싣지 않는다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    registerSessionHooks({ getAccessToken: () => 'tok-1' });
+    const seen: { auth: string | null; xClient: string | null; credentials: string }[] = [];
+    server.use(
+      graphql.query('Ping', ({ request }) => {
+        seen.push({
+          auth: request.headers.get('authorization'),
+          xClient: request.headers.get('x-client'),
+          credentials: request.credentials,
+        });
+        return HttpResponse.json({ data: { ping: 'pong' } });
+      }),
+    );
+    await gqlRequest(PingDocument);
+    expect(seen).toEqual([{ auth: 'Bearer tok-1', xClient: null, credentials: 'same-origin' }]);
   });
 
   it('토큰이 없으면 Authorization 헤더를 붙이지 않는다', async () => {

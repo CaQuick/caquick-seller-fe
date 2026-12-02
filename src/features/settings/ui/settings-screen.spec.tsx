@@ -1,12 +1,12 @@
 import * as Notifications from 'expo-notifications';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import * as Updates from 'expo-updates';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { useSessionStore } from '@/features/auth';
 import { mockSecureStore } from '@/test/mocks';
-import { gqlOk, restOk } from '@/test/msw/graphql';
+import { gqlOk, restError, restOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 import { Providers } from '@/test/render';
 
@@ -74,6 +74,7 @@ describe('SettingsScreen', () => {
     server.use(me('김하제'), store);
     updates();
   });
+  afterEach(() => jest.restoreAllMocks());
 
   it('계정 정보와 앱 버전을 보여 준다', async () => {
     await open();
@@ -125,6 +126,17 @@ describe('SettingsScreen', () => {
     await fireEvent.press(confirm!);
     await waitFor(() => expect(useSessionStore.getState().status).toBe('anonymous'));
     expect(mockSecureStore.has('caquick.refreshToken')).toBe(false);
+  });
+
+  it('반증: 웹에서 서버 장애로 쿠키 세션을 끝내지 못하면 세션을 남기고 실패 토스트 뒤 다시 누를 수 있다', async () => {
+    server.use(restError('/seller/logout', 503, 'down'));
+    await open();
+    const confirm = () => screen.getAllByRole('button', { name: '로그아웃' })[1]!;
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await fireEvent.press(confirm());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(SETTINGS_COPY.logoutFailed));
+    expect(useSessionStore.getState().status).toBe('authenticated');
+    expect(confirm()).toBeEnabled();
   });
 
   describe('업데이트 확인', () => {
