@@ -10,14 +10,14 @@ import {
   fontWeight,
   radius,
   shadow,
-  size,
   spacing,
   tracking,
 } from '@/shared/config/tokens';
 
 import { Icon } from './icon';
+import { toastBottomOffset } from './toast-offset';
 
-/** 토스트는 이 셋으로만 띄운다 — 문구는 한국어 한 줄, 옵션은 여기서 고정 */
+/** 토스트는 이 셋으로만 띄운다 — 문구는 한국어 한 줄, 옵션은 여기서 고정(웹은 toast.web.tsx) */
 export const showToast = {
   success: (message: string) => toast.success(message),
   error: (message: string) => toast.error(message),
@@ -26,13 +26,6 @@ export const showToast = {
     onPress ? toast(message, { onPress }) : toast(message),
   dismiss: () => toast.dismiss(),
 };
-
-/**
- * 화면 바닥에서 토스트까지의 거리. 탭바(70 + 안전 영역)와 하단 CTA 바(.actbar)를 같은 값으로 넘는다.
- * 키보드가 열리면 안전 영역 대신 키보드 위에서 잰다(입력바가 키보드 위로 올라오는 화면이 있다)
- */
-export const toastBottomOffset = (safeBottom: number, keyboardHeight: number) =>
-  Math.max(safeBottom, keyboardHeight) + size.tabBar + spacing.lg;
 
 /**
  * iOS 키보드 높이. 토스트는 앱 창 위 오버레이라 키보드에 가린다.

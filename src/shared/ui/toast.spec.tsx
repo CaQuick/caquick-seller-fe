@@ -1,30 +1,35 @@
 import { act, render } from '@testing-library/react-native';
 import { DeviceEventEmitter, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Toaster as WebToaster, toast as webToast } from 'sonner';
 import { Toaster, toast } from 'sonner-native';
 
 import { colors, fontWeight, radius, size, spacing } from '@/shared/config/tokens';
+import { AppToaster as SharedToaster, showToast as sharedShowToast } from '@/shared/ui';
 
-import { AppToaster, showToast, toastBottomOffset } from './toast';
+import { AppToaster, showToast } from './toast';
+import { toastBottomOffset } from './toast-offset';
+import { AppToaster as WebAppToaster, showToast as webShowToast } from './toast.web';
 
-jest.mock('sonner-native', () => ({
-  Toaster: jest.fn(() => null),
-  toast: Object.assign(jest.fn(), {
-    success: jest.fn(),
-    error: jest.fn(),
-    dismiss: jest.fn(),
-  }),
-}));
+// 웹(sonner)과 네이티브(sonner-native)는 같은 모양의 API다. 함수 선언이라 호이스팅된 jest.mock에서 쓸 수 있다
+function mockSonner() {
+  return {
+    Toaster: jest.fn(() => null),
+    toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), dismiss: jest.fn() }),
+  };
+}
+jest.mock('sonner-native', () => mockSonner());
+jest.mock('sonner', () => mockSonner());
 
 const metrics = (bottom: number) => ({
   frame: { x: 0, y: 0, width: 393, height: 852 },
   insets: { top: 59, bottom, left: 0, right: 0 },
 });
 
-const renderToaster = (bottom = 34) =>
+const renderToaster = (bottom = 34, Component = AppToaster) =>
   render(
     <SafeAreaProvider initialMetrics={metrics(bottom)}>
-      <AppToaster />
+      <Component />
     </SafeAreaProvider>,
   );
 
@@ -122,5 +127,78 @@ describe('toast', () => {
       });
       expect(lastProps().offset).toBe(110);
     });
+  });
+});
+
+describe('웹 toast(sonner)', () => {
+  beforeEach(() => jest.clearAllMocks());
+  const webProps = () => jest.mocked(WebToaster).mock.lastCall![0];
+
+  it('success·error·info·dismiss가 sonner로 가고 sonner-native는 부르지 않는다', () => {
+    webShowToast.success('저장했어요');
+    webShowToast.error('실패했어요');
+    webShowToast.info('안내');
+    webShowToast.dismiss();
+    expect(webToast.success).toHaveBeenCalledWith('저장했어요');
+    expect(webToast.error).toHaveBeenCalledWith('실패했어요');
+    expect(webToast).toHaveBeenCalledWith('안내');
+    expect(webToast.dismiss).toHaveBeenCalledTimes(1);
+    expect(toast).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('info에 onPress를 주면 문구를 버튼으로 그려 누르면 onPress를 부른다', () => {
+    const onPress = jest.fn();
+    webShowToast.info('새 주문', onPress);
+    const title = jest.mocked(webToast).mock.lastCall![0] as React.ReactElement<{
+      children: string;
+      onClick: () => void;
+    }>;
+    expect(title).toMatchObject({ type: 'button', props: { children: '새 주문' } });
+    expect(onPress).not.toHaveBeenCalled();
+    title.props.onClick();
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('토스터를 폰 폭 열 안(absolute)에 열 폭 - 좌우 여백으로 두고, 바닥 거리는 네이티브와 같다', async () => {
+    await renderToaster(0, WebAppToaster);
+    expect(webProps()).toMatchObject({
+      position: 'bottom-center',
+      theme: 'dark',
+      duration: 2500,
+      visibleToasts: 2,
+      offset: { bottom: 86 },
+      mobileOffset: { bottom: 86, left: spacing.gutter, right: spacing.gutter },
+      style: { position: 'absolute', '--width': '390px' },
+    });
+    expect(Toaster).not.toHaveBeenCalled();
+  });
+
+  it('안전 영역만큼 더 올린다', async () => {
+    await renderToaster(34, WebAppToaster);
+    expect(webProps().offset).toEqual({ bottom: toastBottomOffset(34, 0) });
+  });
+
+  it('토스트 모양·표시는 네이티브와 같은 토큰이다', async () => {
+    await renderToaster(0, WebAppToaster);
+    const { toastOptions, icons } = webProps();
+    expect(toastOptions?.style).toMatchObject({
+      background: colors.toastBg,
+      color: colors.toastText,
+      borderRadius: radius.lg,
+      fontFamily: 'Pretendard',
+      fontWeight: fontWeight.medium,
+      fontSize: 14,
+    });
+    expect(icons?.success).toMatchObject({ props: { name: 'check', color: colors.toastSuccess } });
+    expect(icons?.error).toMatchObject({ props: { name: 'alert', color: colors.toastError } });
+    expect(icons).toHaveProperty('info', null);
+  });
+
+  // 반증: jest(네이티브 해석)에서 공용 진입점은 sonner-native 구현이다
+  it('공용 진입점(@/shared/ui)은 네이티브에서 네이티브 구현을 준다', () => {
+    expect(sharedShowToast).toBe(showToast);
+    expect(SharedToaster).toBe(AppToaster);
+    expect(sharedShowToast).not.toBe(webShowToast);
   });
 });
