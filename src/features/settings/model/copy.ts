@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 export const SETTINGS_COPY = {
   account: '계정',
   app: '앱',
@@ -31,7 +33,11 @@ export const SETTINGS_COPY = {
   webUnsupported: '이 브라우저에서는 알림을 지원하지 않아요',
   logout: '로그아웃',
   logoutTitle: '로그아웃할까요?',
-  logoutDescription: '이 기기의 로그인 정보가 삭제되고\n새 주문·문의 푸시 알림을 받지 않아요',
+  get logoutDescription() {
+    return Platform.OS === 'web'
+      ? '로그아웃하면 이 브라우저에서\n새 주문·문의 알림을 받지 않아요'
+      : '이 기기의 로그인 정보가 삭제되고\n새 주문·문의 푸시 알림을 받지 않아요';
+  },
   logoutFailed: '로그아웃하지 못했어요. 잠시 뒤 다시 시도해 주세요',
   contact: '문의 help@caquick.kr',
 };
