@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '@/shared/config/tokens';
 import { cn } from '@/shared/lib/cn';
-import { Icon } from '@/shared/ui';
+import { Icon, webInputStyle } from '@/shared/ui';
 
 import { CHATS_COPY } from '../model/copy';
 import { MAX_TEXT_LENGTH } from '../model/use-chat-room';
@@ -41,6 +41,7 @@ export function ChatInputBar({ sending, onSend }: Props) {
         placeholderTextColor={colors.placeholder}
         cursorColor={colors.caret}
         selectionColor={colors.caret}
+        style={webInputStyle()}
         className="max-h-28 min-h-10 flex-1 rounded-md bg-gray2 px-3.5 py-2.5 font-sans text-md tracking-tight text-text"
       />
       <Pressable

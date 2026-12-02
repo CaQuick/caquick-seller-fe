@@ -5,7 +5,15 @@ import { Modal, ScrollView, Text, View } from 'react-native';
 import { ApiError } from '@/shared/api';
 import { shadow } from '@/shared/config/tokens';
 import { formatKrw } from '@/shared/lib/format';
-import { AppHeader, Empty, ErrorState, Screen, Segmented, SkeletonRows } from '@/shared/ui';
+import {
+  AppHeader,
+  Empty,
+  ErrorState,
+  PhoneColumn,
+  Screen,
+  Segmented,
+  SkeletonRows,
+} from '@/shared/ui';
 
 import { buyerPreviewQueryOptions } from '../api/browse';
 import { BROWSE_COPY, priceView } from '../model/browse';
@@ -26,10 +34,16 @@ export function BuyerPreview({ productId, visible, onClose }: Props) {
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <Screen edges={['bottom']} testID="buyer-preview">
-        <AppHeader title="구매자 화면" onBack={null} right={{ label: '닫기', onPress: onClose }} />
-        {visible ? <PreviewBody productId={productId} /> : null}
-      </Screen>
+      <PhoneColumn>
+        <Screen edges={['bottom']} testID="buyer-preview">
+          <AppHeader
+            title="구매자 화면"
+            onBack={null}
+            right={{ label: '닫기', onPress: onClose }}
+          />
+          {visible ? <PreviewBody productId={productId} /> : null}
+        </Screen>
+      </PhoneColumn>
     </Modal>
   );
 }

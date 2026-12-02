@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import { SearchBar } from './search-bar';
 
@@ -23,5 +24,18 @@ describe('SearchBar', () => {
       <SearchBar value="" onChangeText={onChangeText} accessibilityLabel="지역 검색" />,
     );
     expect(screen.queryByRole('button', { name: '검색어 지우기' })).toBeNull();
+  });
+
+  // 웹 <input>이 고유 폭을 지키면 지우기 ×가 상자 밖으로 밀린다. 포커스 표시가 따로 없어 기본 외곽선은 남긴다
+  it('웹은 입력칸이 옆 버튼 옆에서 줄어들고, 네이티브는 그대로다(반증)', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'web');
+    const view = await render(
+      <SearchBar value="청라" onChangeText={jest.fn()} placeholder="검색" />,
+    );
+    expect(StyleSheet.flatten(screen.getByLabelText('검색').props.style)).toEqual({ minWidth: 0 });
+    os.replaceValue('ios');
+    await view.rerender(<SearchBar value="청라" onChangeText={jest.fn()} placeholder="검색" />);
+    expect(StyleSheet.flatten(screen.getByLabelText('검색').props.style) ?? {}).toEqual({});
+    os.restore();
   });
 });

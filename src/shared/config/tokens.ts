@@ -118,7 +118,20 @@ export const size = {
   kpiCard: 95,
 } as const;
 
-export const fontFamily = 'Pretendard';
+/** 임베드 폰트(네이티브)·@font-face(웹)의 family 이름 */
+export const fontName = 'Pretendard';
+
+/**
+ * 플랫폼별 font-family. 웹은 폰트를 받기 전(font-display: swap)에도 산세리프로 보이게 시스템 글꼴을 잇는다.
+ * tailwind.config.js(Node)도 이 파일을 읽어 react-native 대신 플랫폼 이름을 받는다
+ */
+export const fontFamilyFor = (os: string | undefined) =>
+  os === 'web'
+    ? `${fontName}, system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`
+    : fontName;
+
+/** 스타일용. babel-preset-expo가 번들마다 EXPO_OS를 플랫폼 이름으로 바꿔 넣는다 */
+export const fontFamily = fontFamilyFor(process.env.EXPO_OS);
 
 export const fontWeight = {
   regular: '400',

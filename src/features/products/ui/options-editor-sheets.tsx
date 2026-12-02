@@ -4,7 +4,7 @@ import { Text, type TextInputProps, View } from 'react-native';
 
 import { colors, shadow } from '@/shared/config/tokens';
 import { cn } from '@/shared/lib/cn';
-import { AppBottomSheet, Button, Stepper } from '@/shared/ui';
+import { AppBottomSheet, Button, Stepper, webInputStyle } from '@/shared/ui';
 
 import { priceText, toDigits } from '../model/draft-form';
 import { type GroupFields, type ItemFields, type OptionGroupValue } from '../model/draft-options';
@@ -44,6 +44,7 @@ function SheetField({
           placeholderTextColor={colors.placeholder}
           cursorColor={colors.caret}
           selectionColor={colors.caret}
+          style={webInputStyle()}
           className="flex-1 font-sans text-lg tracking-tight text-ink"
         />
         {suffix ? (
