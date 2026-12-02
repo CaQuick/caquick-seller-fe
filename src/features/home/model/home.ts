@@ -20,7 +20,7 @@ export const HOME_COPY = {
   addProduct: '상품 등록',
   untitledItem: '상품 정보 없음',
   notificationBand: '새 주문·채팅 알림 켜기',
-  notificationBandHint: '창이 뒤에 있어도 브라우저 알림으로 알려 드려요',
+  notificationBandHint: '다른 탭이나 창을 보고 있어도 브라우저 알림으로 알려 드려요',
 } as const;
 
 /** 최근 주문 필터(D29) — null은 전체 */

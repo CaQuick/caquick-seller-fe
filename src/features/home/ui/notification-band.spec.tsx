@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { FakeNotification, installBrowser, uninstallBrowser } from '@/test/browser';
+import { FakeNotification, installBrowser, uninstallBrowser, USER_AGENTS } from '@/test/browser';
 
 import { HOME_COPY } from '../model/home';
 import { NotificationBand } from './notification-band';
@@ -45,6 +45,7 @@ describe('NotificationBand(웹)', () => {
     ['허용', { permission: 'granted' }],
     ['거부', { permission: 'denied' }],
     ['Notification API 없음', { notification: false }],
+    ['모바일 브라우저(권한 미정)', { userAgent: USER_AGENTS.androidChrome, mobile: true }],
   ])('%s 상태에서는 띠를 그리지 않는다', async (_, browser) => {
     installBrowser(browser);
     await render(<NotificationBand />);

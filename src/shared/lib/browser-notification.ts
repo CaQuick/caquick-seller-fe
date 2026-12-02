@@ -4,7 +4,7 @@ export type BrowserNotificationPermission = 'default' | 'granted' | 'denied' | '
 export interface BrowserNotice {
   title: string;
   body: string;
-  /** 같은 tag의 알림은 앞의 것을 대신한다 */
+  /** 같은 tag의 알림은 앞의 것을 대신하고 다시 울린다 */
   tag: string;
   onPress: () => void;
 }

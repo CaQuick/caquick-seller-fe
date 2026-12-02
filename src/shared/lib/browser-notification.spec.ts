@@ -6,6 +6,7 @@ import {
   focusWindow,
   installBrowser,
   uninstallBrowser,
+  USER_AGENTS,
 } from '@/test/browser';
 
 import * as native from './browser-notification';
@@ -43,6 +44,32 @@ describe('브라우저 알림(웹)', () => {
       expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
     });
 
+    // 모바일 브라우저는 생성자가 막혀(서비스 워커 전용) 권한을 받아도 알림이 뜨지 않는다
+    it.each<[string, Parameters<typeof installBrowser>[0]]>([
+      ['Android Chrome', { userAgent: USER_AGENTS.androidChrome, mobile: true }],
+      ['Android 태블릿(UA에 Mobile 없음)', { userAgent: USER_AGENTS.androidTablet, mobile: false }],
+      ['iPhone Safari', { userAgent: USER_AGENTS.iphoneSafari }],
+      ['userAgentData만 모바일', { mobile: true }],
+    ])('%s는 권한과 무관하게 unsupported로 읽고 요청·표시하지 않는다', async (_, browser) => {
+      installBrowser({ permission: 'granted', hidden: true, ...browser });
+      const { result } = await renderHook(() => useBrowserNotificationPermission());
+      expect(result.current).toBe('unsupported');
+      await requestBrowserNotificationPermission();
+      expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
+      expect(showBrowserNotification(notice())).toBe(false);
+      expect(FakeNotification.shown).toHaveLength(0);
+    });
+
+    it.each<[string, Parameters<typeof installBrowser>[0]]>([
+      ['데스크톱 Chrome', { mobile: false }],
+      ['데스크톱 Safari', { userAgent: USER_AGENTS.desktopSafari }],
+      ['Windows Firefox', { userAgent: USER_AGENTS.windowsFirefox }],
+    ])('%s는 브라우저 권한을 그대로 읽는다', async (_, browser) => {
+      installBrowser({ permission: 'denied', ...browser });
+      const { result } = await renderHook(() => useBrowserNotificationPermission());
+      expect(result.current).toBe('denied');
+    });
+
     it('요청 결과를 이 값을 보는 모든 화면에 바로 알린다', async () => {
       installBrowser();
       FakeNotification.answer = 'denied';
@@ -74,7 +101,7 @@ describe('브라우저 알림(웹)', () => {
       const [shown] = FakeNotification.shown;
       expect(shown).toMatchObject({
         title: '새 주문',
-        options: { body: '케이크', tag: 'order-0' },
+        options: { body: '케이크', tag: 'order-0', renotify: true },
       });
       shown!.onclick!();
       expect(focusSpy).toHaveBeenCalledTimes(1);
@@ -82,8 +109,25 @@ describe('브라우저 알림(웹)', () => {
       expect(onPress).toHaveBeenCalledTimes(1);
     });
 
+    it.each<[string, boolean, boolean, boolean]>([
+      ['탭이 보이고 창에 포커스가 있으면 띄우지 않는다', false, true, false],
+      ['탭이 보여도 다른 창에 포커스가 있으면 띄운다', false, false, true],
+      ['다른 탭을 보고 있으면 띄운다', true, false, true],
+      ['숨겨진 탭이 포커스를 가진 것으로 읽혀도 띄운다', true, true, true],
+    ])('%s', (_, hidden, focused, shown) => {
+      installBrowser({ permission: 'granted', hidden, focused });
+      expect(showBrowserNotification(notice())).toBe(shown);
+      expect(FakeNotification.shown).toHaveLength(shown ? 1 : 0);
+    });
+
+    // 빈 tag에 renotify를 붙이면 Chrome 생성자가 TypeError를 던진다
+    it('tag가 비면 renotify를 켜지 않는다', () => {
+      installBrowser({ permission: 'granted', hidden: true });
+      expect(showBrowserNotification({ ...notice(), tag: '' })).toBe(true);
+      expect(FakeNotification.shown[0]!.options).toMatchObject({ renotify: false });
+    });
+
     it.each<[string, Parameters<typeof installBrowser>[0]]>([
-      ['탭이 보이는 중', { permission: 'granted', hidden: false }],
       ['권한 미정', { permission: 'default', hidden: true }],
       ['권한 거부', { permission: 'denied', hidden: true }],
       ['Notification API 없음', { notification: false, hidden: true }],
@@ -93,16 +137,25 @@ describe('브라우저 알림(웹)', () => {
       expect(FakeNotification.shown).toHaveLength(0);
     });
 
-    it('생성자가 막힌 브라우저(Android Chrome)에서는 던지지 않고 띄우지 않는다', () => {
-      installBrowser({ permission: 'granted', hidden: true });
+    it('UA로 거르지 못한 브라우저도 생성자가 막히면 던지지 않고, 그 뒤로는 unsupported로 읽는다', async () => {
+      installBrowser({ hidden: true, userAgent: USER_AGENTS.androidDesktopMode, mobile: false });
       class Blocked {
         static permission = 'granted';
+        static readonly requestPermission = jest.fn();
         constructor() {
           throw new TypeError('Illegal constructor');
         }
       }
       Object.defineProperty(globalThis, 'Notification', { value: Blocked, configurable: true });
+      const { result } = await renderHook(() => useBrowserNotificationPermission());
+      expect(result.current).toBe('granted');
+      await act(() => {
+        expect(showBrowserNotification(notice())).toBe(false);
+      });
+      expect(result.current).toBe('unsupported');
       expect(showBrowserNotification(notice())).toBe(false);
+      await requestBrowserNotificationPermission();
+      expect(Blocked.requestPermission).not.toHaveBeenCalled();
     });
   });
 

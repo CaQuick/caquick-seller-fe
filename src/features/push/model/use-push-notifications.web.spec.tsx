@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { Slot } from 'expo-router';
+import { Slot, Stack } from 'expo-router';
 import { act, renderRouter, waitFor } from 'expo-router/testing-library';
 import { type Sink } from 'graphql-ws';
 import { toast } from 'sonner-native';
@@ -10,6 +10,7 @@ import {
   FakeNotification,
   focusSpy,
   installBrowser,
+  setFocused,
   setHidden,
   uninstallBrowser,
 } from '@/test/browser';
@@ -141,7 +142,7 @@ describe('usePushNotifications(웹)', () => {
     const [shown] = FakeNotification.shown;
     expect(shown).toMatchObject({
       title: '새 문의',
-      options: { body: '안녕하세요', tag: 'chat-c9' },
+      options: { body: '안녕하세요', tag: 'chat-c9', renotify: true },
     });
     await act(() => Promise.resolve(shown!.onclick!()));
     expect(focusSpy).toHaveBeenCalledTimes(1);
@@ -170,15 +171,41 @@ describe('usePushNotifications(웹)', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it('그 대화방을 보고 있으면 토스트도 브라우저 알림도 띄우지 않고, 다른 대화는 알린다', async () => {
-    installBrowser({ permission: 'granted', hidden: true });
+  it('그 대화방을 보고 있으면 알리지 않고, 방에 둔 채 다른 탭·창으로 가면 브라우저 알림만 띄운다', async () => {
+    installBrowser({ permission: 'granted' });
     await open('/chats/c9');
     await emit();
-    expect(toast).not.toHaveBeenCalled();
     expect(FakeNotification.shown).toHaveLength(0);
+    setHidden(true);
+    await emit();
+    setHidden(false);
+    setFocused(false);
+    await emit();
+    expect(toast).not.toHaveBeenCalled();
+    expect(FakeNotification.shown.map((n) => n.options.tag)).toEqual(['chat-c9', 'chat-c9']);
     await emit({ conversationId: 'c1' });
     expect(toasts()).toEqual(['새 문의 · 안녕하세요']);
-    expect(FakeNotification.shown.map((n) => n.options.tag)).toEqual(['chat-c1']);
+    expect(FakeNotification.shown.map((n) => n.options.tag)).toEqual([
+      'chat-c9',
+      'chat-c9',
+      'chat-c1',
+    ]);
+  });
+
+  it('보고 있던 대화방의 알림을 누르면 창으로만 돌아오고 같은 방을 또 쌓지 않는다', async () => {
+    installBrowser({ permission: 'granted', hidden: true });
+    function StackLayout() {
+      usePushNotifications(queryClient);
+      return <Stack />;
+    }
+    const r = renderRouter({ ...routes, _layout: StackLayout }, { initialUrl: '/chats/c9' });
+    await r;
+    await emit();
+    await act(() => Promise.resolve(FakeNotification.shown[0]!.onclick!()));
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(r.getPathname()).toBe('/chats/c9');
+    // 최상위는 __root 하나, 화면 Stack은 그 안이다
+    expect(r.getRouterState()?.routes[0]?.state?.routes).toHaveLength(1);
   });
 
   it('판매자 답장과 이미 본 이벤트는 알리지 않는다', async () => {

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 
-import { FakeNotification, installBrowser, uninstallBrowser } from '@/test/browser';
+import { FakeNotification, installBrowser, uninstallBrowser, USER_AGENTS } from '@/test/browser';
 
 import { SETTINGS_COPY as C } from '../model/copy';
 import { PermissionRow } from './permission-row.web';
@@ -47,10 +47,13 @@ describe('PermissionRow(웹)', () => {
     openSettings.mockRestore();
   });
 
-  it('Notification API가 없는 브라우저는 지원하지 않는다고 알린다', async () => {
-    installBrowser({ notification: false });
+  it.each<[string, Parameters<typeof installBrowser>[0]]>([
+    ['Notification API가 없는 브라우저', { notification: false }],
+    ['모바일 브라우저', { userAgent: USER_AGENTS.iphoneSafari }],
+  ])('%s는 지원하지 않는다고 알린다', async (_, browser) => {
+    installBrowser(browser);
     await render(<PermissionRow />);
-    expect(screen.getByText(C.webUnsupported)).toBeTruthy();
+    expect(screen.getByText('이 브라우저에서는 알림을 지원하지 않아요')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
 });
