@@ -2,16 +2,16 @@
 
 # caquick-seller-fe
 
-케이퀵(CaQuick) 판매자 앱 "케이퀵 판매자"입니다. Expo(React Native) 앱으로, 백엔드([caquick-be](https://github.com/CaQuick/caquick-be))의 판매자 GraphQL·REST API를 사용해 주문·상품·채팅·매장 운영을 한 곳에서 처리합니다. App Store와 Google Play 출시를 목표로 하며, 스토어 계정이 준비되기 전까지는 시뮬레이터 빌드와 APK로 검증합니다.
+케이퀵(CaQuick) 판매자 앱 "케이퀵 판매자"입니다. Expo(React Native) 앱으로, 백엔드([caquick-be](https://github.com/CaQuick/caquick-be))의 판매자 GraphQL·REST API를 사용해 주문·상품·채팅·매장 운영을 한 곳에서 처리합니다. App Store와 Google Play 출시를 목표로 하며, 스토어 계정이 준비되기 전까지는 시뮬레이터 빌드와 APK로 검증합니다. 같은 코드를 웹(`https://seller.caquick.com`)으로도 배포해, PC 브라우저에서도 폰 화면 그대로 앱과 같은 기능을 씁니다.
 
 ## 스택
 
-- Expo SDK 57(CNG + expo-dev-client, New Architecture) · Expo Router · TypeScript
+- Expo SDK 57(CNG + expo-dev-client, New Architecture) · Expo Router · react-native-web · TypeScript
 - TanStack Query · fetch 래퍼 · graphql-ws · graphql-codegen(client-preset)
 - NativeWind v4(Tailwind 3.4) · 디자인 토큰 1벌 · Pretendard
 - zustand · expo-secure-store · react-hook-form + zod
 - Jest(jest-expo) · Testing Library(React Native) · MSW
-- EAS Build(맥미니 로컬) · EAS Submit · EAS Update(OTA)
+- EAS Build(맥미니 로컬) · EAS Submit · EAS Update(OTA) · 웹은 nginx 이미지(GHCR) + Cloudflare 터널
 
 ## 시작하기
 
@@ -73,7 +73,7 @@ iOS는 Apple 계정(APNs 자격 증명)이 생기기 전까지 푸시 토큰을 
 | `pnpm typecheck`              | typed routes 선언을 만든 뒤 `tsc --noEmit`                                                                   |
 | `pnpm schema:pull [ref]`      | 백엔드 SDL 스냅샷(`schema/schema.graphql`) 갱신. 기본 `develop`, `BE_DIR=../caquick-be`로 로컬 체크아웃 사용 |
 | `pnpm codegen`                | 스냅샷 + 문서 → `src/graphql/generated`(커밋 대상)                                                           |
-| `pnpm export`                 | Metro 번들이 두 플랫폼에서 만들어지는지 확인합니다                                                           |
+| `pnpm export`                 | `expo export --platform all`. Metro 번들이 iOS·Android·웹 세 플랫폼에서 만들어지는지 확인합니다              |
 
 ## 배포
 
@@ -84,6 +84,8 @@ iOS는 Apple 계정(APNs 자격 증명)이 생기기 전까지 푸시 토큰을 
 3. `eas update --channel production`으로 OTA를 발행합니다. fingerprint가 바뀐 플랫폼은 빌드가 성공한 뒤에만 발행합니다.
 
 로컬 빌드는 EAS 대시보드에 남지 않으므로 git 태그 `shipped/<platform>/<hash>`(제출 완료)·`built/<platform>/<hash>`(아티팩트만)가 "이 fingerprint로 빌드가 나갔는가"의 유일한 원장입니다. 이 태그는 삭제하지 않습니다. fingerprint 계산과 production 채널 발행은 호스트에 따라 값이 달라질 수 있어 맥미니에서만 합니다. 롤백은 `release.yml`을 수동 실행하며 `republish_group`에 이전 update group ID를 넣습니다. 호스트 준비와 시크릿 표는 [infra/README.md](./infra/README.md)에 있습니다.
+
+웹은 따로 나갑니다. `main`의 CI가 성공하면 `Web Image`가 GitHub ARM 러너에서 nginx 이미지 `ghcr.io/caquick/caquick-seller-web:<sha>`를 만들고, `Web Deploy`가 `release.yml`과 같은 맥미니 러너(`macmini-seller`)에서 컨테이너를 교체합니다. 롤백은 `Web Deploy`를 수동 실행하며 이전 커밋 sha를 넣습니다. 컨테이너·터널 구성과 점검 방법은 [infra/README.md의 웹 절](./infra/README.md#웹)에 있습니다.
 
 ## 문서
 
