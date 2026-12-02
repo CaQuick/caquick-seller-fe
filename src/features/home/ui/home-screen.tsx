@@ -16,6 +16,7 @@ import { HOME_COPY, HOME_ORDER_FILTERS, toKpis } from '../model/home';
 import { useOrderUpdates } from '../model/use-order-updates';
 import { HeroCard } from './hero-card';
 import { KpiGrid } from './kpi-grid';
+import { NotificationBand } from './notification-band';
 import { RecentOrderRow } from './recent-order-row';
 
 /** 네트워크 오류는 ErrorState 기본 안내, 그 외(권한·매장 없음)는 코드 문구 */
@@ -144,6 +145,7 @@ export function HomeScreen() {
           />
         }
       >
+        <NotificationBand />
         <View className="px-6 pt-3">
           <Image
             source={logo}

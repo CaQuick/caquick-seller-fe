@@ -3,65 +3,28 @@ import { useQuery } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, ScrollView, Text } from 'react-native';
 
 import { logout, useSellerMe } from '@/features/auth';
-import { pushPermissionQueryOptions } from '@/features/push';
-import { colors } from '@/shared/config/tokens';
-import {
-  Button,
-  ConfirmSheet,
-  Icon,
-  MenuGroup,
-  MenuRow,
-  SectionHeader,
-  StatusChip,
-  showToast,
-} from '@/shared/ui';
+import { Button, ConfirmSheet, MenuGroup, MenuRow, SectionHeader, showToast } from '@/shared/ui';
 
 import { settingsStoreQueryOptions } from '../api/store-name';
 import { SETTINGS_COPY as C } from '../model/copy';
 import { useUpdateCheck } from '../model/use-update-check';
+import { PermissionRow } from './permission-row';
 
-const VERSION = C.build(
-  Constants.expoConfig?.version ?? '',
-  Constants.platform?.ios?.buildNumber ??
-    Constants.platform?.android?.versionCode?.toString() ??
-    null,
-);
+/** 웹은 빌드 번호가 없다 */
+function versionLabel() {
+  const version = Constants.expoConfig?.version ?? '';
+  if (Platform.OS === 'web') return C.webVersion(version);
+  const { ios, android } = Constants.platform ?? {};
+  return C.build(version, ios?.buildNumber ?? android?.versionCode?.toString() ?? null);
+}
 
-/** 알림 권한 행: OS 권한을 읽기만 하고, 누르면 시스템 설정으로 보낸다 */
-function PermissionRow({ granted }: { granted: boolean | undefined }) {
-  const state = granted === undefined ? undefined : granted ? C.granted : C.denied;
+function UpdateRow() {
+  const update = useUpdateCheck();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[C.permission, state, granted === false && C.openSettings]
-        .filter(Boolean)
-        .join(', ')}
-      onPress={() => void Linking.openSettings()}
-      className="min-h-14 flex-row items-center gap-3 px-4 py-2.5"
-    >
-      <View className="flex-1">
-        <Text className="font-sans text-md font-medium tracking-tight text-text">
-          {C.permission}
-        </Text>
-        <Text className="mt-0.5 font-sans text-xs tracking-tight text-muted">
-          {C.permissionDescription}
-        </Text>
-      </View>
-      {state ? (
-        <View className="flex-row items-center gap-2">
-          <StatusChip tone={granted ? 'mint' : 'red'} label={state} />
-          {granted ? null : (
-            <Text className="font-sans text-base font-medium tracking-tight text-primary-strong">
-              {C.openSettings}
-            </Text>
-          )}
-        </View>
-      ) : null}
-      <Icon name="chevronRight" size={16} color={colors.chevron} strokeWidth={2.5} />
-    </Pressable>
+    <MenuRow title={C.updateCheck} description={update.description} onPress={update.onPress} />
   );
 }
 
@@ -69,8 +32,6 @@ function PermissionRow({ granted }: { granted: boolean | undefined }) {
 export function SettingsScreen() {
   const me = useSellerMe();
   const store = useQuery(settingsStoreQueryOptions());
-  const permission = useQuery(pushPermissionQueryOptions());
-  const update = useUpdateCheck();
   const logoutSheet = useRef<BottomSheetModal>(null);
   const [leaving, setLeaving] = useState(false);
 
@@ -100,9 +61,10 @@ export function SettingsScreen() {
       </MenuGroup>
       <SectionHeader title={C.app} />
       <MenuGroup>
-        <MenuRow title={C.version} aux={VERSION} />
-        <MenuRow title={C.updateCheck} description={update.description} onPress={update.onPress} />
-        <PermissionRow granted={permission.data} />
+        <MenuRow title={C.version} aux={versionLabel()} />
+        {/* 웹은 새로고침이 곧 새 버전이다 */}
+        {Platform.OS === 'web' ? null : <UpdateRow />}
+        <PermissionRow />
       </MenuGroup>
       <Button
         title={C.logout}

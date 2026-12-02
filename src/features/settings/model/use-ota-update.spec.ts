@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react-native';
 import * as Updates from 'expo-updates';
+import { Platform } from 'react-native';
 
 import { useOtaUpdate } from './use-ota-update';
 
@@ -25,6 +26,7 @@ describe('useOtaUpdate', () => {
     jest.mocked(Updates.fetchUpdateAsync).mockClear();
     jest.mocked(Updates.reloadAsync).mockClear();
   });
+  afterEach(() => jest.restoreAllMocks());
   afterAll(() => {
     g.__DEV__ = devFlag;
   });
@@ -35,6 +37,12 @@ describe('useOtaUpdate', () => {
   ])('%s에서는 확인하지 않는다', async (_, dev, enabled) => {
     g.__DEV__ = dev;
     state.enabled = enabled;
+    await renderHook(() => useOtaUpdate());
+    expect(Updates.checkForUpdateAsync).not.toHaveBeenCalled();
+  });
+
+  it('웹에서는 확인하지 않는다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
     await renderHook(() => useOtaUpdate());
     expect(Updates.checkForUpdateAsync).not.toHaveBeenCalled();
   });
