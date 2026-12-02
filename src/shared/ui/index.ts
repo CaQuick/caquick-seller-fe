@@ -28,4 +28,5 @@ export { SelectField, TextField } from './text-field';
 export { Timeline, type TimelineItem } from './timeline';
 export { TimeRow } from './time-row';
 export { AppToaster, showToast } from './toast';
+export { webInputStyle } from './web-input';
 export { type CalendarDay } from './month-calendar';

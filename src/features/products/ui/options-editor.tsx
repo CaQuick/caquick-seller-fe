@@ -7,7 +7,7 @@ import { messageFor } from '@/shared/api';
 import { colors, shadow } from '@/shared/config/tokens';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
-import { ConfirmSheet, Icon, RemoteImage, showToast, Switch } from '@/shared/ui';
+import { ConfirmSheet, Icon, RemoteImage, showToast, Switch, webInputStyle } from '@/shared/ui';
 
 import { priceText, toDigits } from '../model/draft-form';
 import { pickImages, uploadProductImage } from '../model/draft-images';
@@ -451,6 +451,7 @@ function PriceInput({
         onEndEditing={commit}
         cursorColor={colors.caret}
         selectionColor={colors.caret}
+        style={webInputStyle()}
         className={cn(
           'flex-1 font-sans text-base tracking-tight',
           Number(digits || 0) === 0 || !editable ? 'text-muted' : 'text-ink',

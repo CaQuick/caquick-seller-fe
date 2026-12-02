@@ -4,6 +4,7 @@ import { colors } from '@/shared/config/tokens';
 import { cn } from '@/shared/lib/cn';
 
 import { Icon } from './icon';
+import { webInputStyle } from './web-input';
 
 interface Props extends Omit<TextInputProps, 'style' | 'className' | 'value' | 'onChangeText'> {
   value: string;
@@ -35,6 +36,7 @@ export function SearchBar({
         cursorColor={colors.caret}
         selectionColor={colors.caret}
         returnKeyType="search"
+        style={webInputStyle()}
         className="h-full flex-1 font-sans text-md tracking-tight text-text"
       />
       {value ? (
