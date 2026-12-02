@@ -6,6 +6,7 @@ import { toast } from 'sonner-native';
 import { resetSessionHooks } from '@/shared/api';
 import { AUTH_URL } from '@/shared/config/env';
 import { colors } from '@/shared/config/tokens';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import { mockSecureStore } from '@/test/mocks';
 import { restError, restOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
@@ -17,6 +18,8 @@ import { useSessionStore } from '../model/session-store';
 import { ChangePasswordScreen } from './change-password-screen';
 
 jest.mock('sonner-native', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+// 웹 새로고침 경고는 웹 구현(before-unload.web)에서 검사한다 — 여기서는 화면이 거는 조건만 본다
+jest.mock('@/shared/lib/before-unload', () => ({ useBeforeUnload: jest.fn() }));
 
 /** RNTL 14의 render는 비동기인데 renderRouter는 결과 Promise에 헬퍼를 얹는다 — async 함수로 감싸면 풀려 버려 그대로 돌려준다 */
 function open() {
@@ -72,6 +75,23 @@ describe('ChangePasswordScreen', () => {
     expect(screen.getByRole('button', { name: '다른 계정으로 로그인' })).toBeTruthy();
     expect(consumesBack(back)).toBe(true);
     back.mockRestore();
+  });
+
+  it('강제 변경은 입력이 생기면 웹 새로고침·탭 닫기를 경고한다', async () => {
+    await open();
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
+    await fireEvent.changeText(screen.getByLabelText('현재 비밀번호'), 'old');
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(true);
+    await fireEvent.changeText(screen.getByLabelText('현재 비밀번호'), '');
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
+  });
+
+  // 반증: 설정에서 들어온 변경은 앱도 뒤로가기를 막지 않는다
+  it('설정에서 들어오면 입력이 있어도 경고하지 않는다', async () => {
+    signedIn(false);
+    await open();
+    await fireEvent.changeText(screen.getByLabelText('현재 비밀번호'), 'old');
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
   });
 
   // theme에 없는 색 클래스는 NativeWind가 조용히 버려 상자 없이 글자만 남는다

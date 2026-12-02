@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, Text, View } from 'react-native';
 
 import { colors, shadow } from '@/shared/config/tokens';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import { cn } from '@/shared/lib/cn';
 import { josa } from '@/shared/lib/josa';
 import { formatKst } from '@/shared/lib/kst';
@@ -68,6 +69,8 @@ export function ProductNewBasicScreen() {
       return () => sub.remove();
     }, [back]),
   );
+  // 웹 새로고침·탭 닫기. 다음 단계로 가도 이 화면은 스택에 남아 등록 흐름 전체를 지킨다
+  useBeforeUnload(!isPristine(draft));
 
   const errors = basicErrors(draft);
   const complete = Object.keys(errors).length === 0;

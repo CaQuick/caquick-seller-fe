@@ -107,6 +107,7 @@ describe('locateErrorMessage', () => {
       new ApiError('x', 'INTERNAL_SERVER_ERROR', 'INTERNAL_ERROR', 500),
       '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
     ],
+    ['코드 없는 연결 실패', new ApiError('x', 'NETWORK', null, 0), '서버에 연결할 수 없습니다.'],
   ])('%s', (_, error, message) => {
     expect(locateErrorMessage(error)).toBe(message);
   });

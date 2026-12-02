@@ -7,6 +7,7 @@ import { BackHandler, Text, View } from 'react-native';
 import { homeKeys } from '@/features/home';
 import { messageFor } from '@/shared/api';
 import { shadow } from '@/shared/config/tokens';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
 import { showToast } from '@/shared/ui';
@@ -96,6 +97,7 @@ export function ProductNewPreviewScreen() {
       return () => sub.remove();
     }, [back]),
   );
+  useBeforeUnload(started);
 
   const busy = phase === 'running' || phase === 'abandoning';
   return (

@@ -1,8 +1,8 @@
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { router as nav, Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { HttpResponse, graphql } from 'msw';
 import type * as MockReact from 'react';
 import type * as MockRN from 'react-native';
@@ -10,6 +10,7 @@ import { Platform, Text } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { authKeys, useSessionStore } from '@/features/auth';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import { mockFileSizes } from '@/test/mocks';
 import { gqlError, gqlOk, graphqlError } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
@@ -22,6 +23,8 @@ import { ProductNewOptionsScreen } from './create-options-screen';
 import { ProductNewPreviewScreen } from './create-preview-screen';
 
 jest.mock('@gorhom/bottom-sheet', () => jest.requireActual<object>('@gorhom/bottom-sheet/mock'));
+// 웹 새로고침 경고는 웹 구현(before-unload.web)에서 검사한다 — 여기서는 화면이 거는 조건만 본다
+jest.mock('@/shared/lib/before-unload', () => ({ useBeforeUnload: jest.fn() }));
 jest.mock('sonner-native', () => ({
   Toaster: () => null,
   toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), dismiss: jest.fn() }),
@@ -417,7 +420,11 @@ describe('1/3 기본 정보', () => {
   it('작성 중에 뒤로 가면 확인을 받고 나간다', async () => {
     const router = openCreate();
     await router;
-    await fireEvent.changeText(await screen.findByLabelText('상품명'), '케이크');
+    const field = await screen.findByLabelText('상품명');
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
+    await fireEvent.changeText(field, '케이크');
+    // 웹 새로고침·탭 닫기도 같은 조건(작성 중)으로 막는다
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(true);
     presentSpy.mockClear();
     await fireEvent.press(screen.getByRole('button', { name: '뒤로 가기' }));
     expect(presentSpy).toHaveBeenCalledTimes(1);
@@ -426,6 +433,33 @@ describe('1/3 기본 정보', () => {
     expect(await screen.findByText('상품 목록')).toBeTruthy();
     // Stack이 내려가면 초안을 비운다
     expect(useDraftStore.getState().draft.name).toBe('');
+  });
+
+  it('목록에서 들어왔으면 빈 폼의 뒤로 가기는 목록으로 돌아간다', async () => {
+    const router = openCreate('/products');
+    await router;
+    await act(() => Promise.resolve(nav.push('/products/new/basic')));
+    await fireEvent.press(await screen.findByRole('button', { name: '뒤로 가기' }));
+    await waitFor(() => expect(router.getPathname()).toBe('/products'));
+    expect(presentSpy).not.toHaveBeenCalled();
+  });
+
+  it('상품 설명·구매 시 유의사항도 초안에 담는다', async () => {
+    await openCreate();
+    await fireEvent.changeText(await screen.findByLabelText('상품 설명'), '주문 제작');
+    await fireEvent.changeText(screen.getByLabelText('구매 시 유의사항'), '냉장 보관');
+    expect(useDraftStore.getState().draft).toMatchObject({
+      description: '주문 제작',
+      purchaseNotice: '냉장 보관',
+    });
+  });
+
+  it('이름 없이 임시저장한 초안은 이름 없는 상품으로 묻는다', async () => {
+    await saveDraft(ACCOUNT, { ...FILLED, name: '  ' });
+    await openCreate();
+    expect(
+      await screen.findByText("'이름 없는 상품'을 이어서 작성할까요?", { exact: false }),
+    ).toBeTruthy();
   });
 
   it('빈 폼은 확인 없이 바로 나간다', async () => {
@@ -675,6 +709,36 @@ describe('3/3 미리보기·등록', () => {
     expect(screen.getAllByLabelText(/상품 이미지 \d\/2/)).toHaveLength(2);
   });
 
+  it('옵션 설명이 있으면 옵션 이름 아래에 보인다', async () => {
+    useDraftStore.getState().setOptionGroups((groups) =>
+      groups.map((g) => ({
+        ...g,
+        items: g.items.map((i) => ({ ...i, description: `${i.title} 설명` })),
+      })),
+    );
+    await openCreate('/products/new/preview');
+    expect(await screen.findByText('1호 케이크 15cm 설명')).toBeTruthy();
+  });
+
+  it('만든 상품이 없으면 이전 단계로 옵션 단계에 돌아간다', async () => {
+    const router = openCreate('/products/new/options');
+    await router;
+    await act(() => Promise.resolve(nav.push('/products/new/preview')));
+    await fireEvent.press(await screen.findByRole('button', { name: '이전 단계' }));
+    await waitFor(() => expect(router.getPathname()).toBe('/products/new/options'));
+    expect(presentSpy).not.toHaveBeenCalled();
+  });
+
+  it('내 계정을 받지 못했어도 등록은 마치고, 계정별 임시저장은 건드리지 않는다', async () => {
+    chain();
+    server.use(gqlError('SellerAuthMe', { message: 'x', classification: 'INTERNAL_SERVER_ERROR' }));
+    const remove = jest.spyOn(AsyncStorage, 'removeItem');
+    await openCreate('/products/new/preview', null);
+    await fireEvent.press(await screen.findByRole('button', { name: '등록하기' }));
+    expect(await screen.findByText('상품 상세')).toBeTruthy();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it('할인가가 없으면 할인율·취소선 없이 정가만 보인다', async () => {
     useDraftStore.getState().patch({ salePrice: '', description: '' });
     await openCreate('/products/new/preview');
@@ -748,6 +812,8 @@ describe('3/3 미리보기·등록', () => {
     await waitFor(() => expect(calls.remove).toEqual([{ productId: '100' }]));
     expect(toast).toHaveBeenCalledWith('등록을 취소했어요');
     expect(useDraftStore.getState().progress.productId).toBeNull();
+    // 반증: 만들다 만 상품이 사라지면 미리보기는 웹 새로고침 경고를 거둔다
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
     expect(screen.getByRole('button', { name: '등록하기' })).toBeTruthy();
     expect(useDraftStore.getState().draft.name).toBe('그림일기 케이크');
   });
@@ -783,7 +849,10 @@ describe('3/3 미리보기·등록', () => {
     await fireEvent.press(await screen.findByRole('button', { name: '뒤로 가기' }));
     expect(presentSpy).toHaveBeenCalledTimes(1);
     expect(router.getPathname()).toBe('/products/new/preview');
-    expect(screen.getByRole('button', { name: '등록 취소' })).toBeTruthy();
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(true);
+    presentSpy.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: '등록 취소' }));
+    expect(presentSpy).toHaveBeenCalledTimes(1);
   });
 });
 
