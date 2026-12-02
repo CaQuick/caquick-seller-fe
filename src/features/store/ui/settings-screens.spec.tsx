@@ -4,6 +4,7 @@ import { Slot } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { HttpResponse, graphql } from 'msw';
+import { Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { homeKeys } from '@/features/home';
@@ -14,6 +15,7 @@ import { server } from '@/test/msw/server';
 import { createTestQueryClient, Providers } from '@/test/render';
 
 import { storeKeys } from '../api/queryKeys';
+import { STORE_COPY } from '../model/messages';
 import { StoreBasicInfoScreen } from './basic-info-screen';
 import { StorePickupPolicyScreen } from './pickup-policy-screen';
 import { StoreMenuScreen } from './store-menu-screen';
@@ -24,14 +26,33 @@ jest.mock('sonner-native', () => ({
   toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), dismiss: jest.fn() }),
 }));
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
+/** manipulate 체인 기록. gate를 두면 그 Promise가 끝날 때까지 renderAsync가 멈춘다 */
+const mockManip = { ops: [] as unknown[], gate: null as Promise<void> | null };
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
   ImageManipulator: {
-    manipulate: () => ({
-      resize: jest.fn(),
-      renderAsync: () =>
-        Promise.resolve({ saveAsync: () => Promise.resolve({ uri: 'file:///cache/logo.jpg' }) }),
-    }),
+    manipulate: () => {
+      const context = {
+        crop: (rect: unknown) => {
+          mockManip.ops.push({ crop: rect });
+          return context;
+        },
+        resize: (size: unknown) => {
+          mockManip.ops.push({ resize: size });
+          return context;
+        },
+        renderAsync: async () => {
+          await mockManip.gate;
+          return {
+            saveAsync: (options: unknown) => {
+              mockManip.ops.push({ save: options });
+              return Promise.resolve({ uri: 'file:///cache/logo.jpg' });
+            },
+          };
+        },
+      };
+      return context;
+    },
   },
 }));
 
@@ -475,17 +496,81 @@ describe('기본 정보', () => {
   });
 
   it('고른 사진을 열지 못하면 토스트로 알리고 올리지 않는다', async () => {
-    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('decode'));
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('Unsupported file type'));
     server.use(myStore());
     regionData();
     const presign = record('SellerStoreCreateUploadUrl', () => ({}));
     await open('/store/basic-info');
     await fireEvent.press(await screen.findByRole('button', { name: '로고 변경' }));
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('알 수 없는 오류가 발생했습니다.'),
+      expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
     );
     expect(presign).toEqual([]);
     expect(screen.getByRole('button', { name: '로고 변경' })).toBeEnabled();
+  });
+
+  it('선택기가 고른 파일을 읽는 동안 다시 눌러도 한 번만 연다', async () => {
+    let pick!: (result: unknown) => void;
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockReturnValueOnce(new Promise((resolve) => (pick = resolve)) as never)
+      .mockResolvedValueOnce({ canceled: true, assets: null } as never);
+    server.use(myStore());
+    regionData();
+    await open('/store/basic-info');
+    const button = await screen.findByRole('button', { name: '로고 변경' });
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+    expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    await act(() => Promise.resolve(pick({ canceled: true, assets: null })));
+    await fireEvent.press(button);
+    expect(launchImageLibraryAsync).toHaveBeenCalledTimes(2);
+  });
+
+  describe('웹', () => {
+    beforeEach(() => {
+      mockManip.ops = [];
+      mockManip.gate = null;
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('가운데 정사각형 자르기를 업로드 중 표시 안에서 한 체인으로 하고, 미리보기는 올린 주소다', async () => {
+      let render!: () => void;
+      mockManip.gate = new Promise((resolve) => (render = resolve));
+      mockFileSizes.set('file:///cache/logo.jpg', 1234);
+      jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({
+        canceled: false,
+        assets: [{ uri: 'blob:http://local.test/a', width: 1200, height: 800 }],
+      } as never);
+      server.use(myStore());
+      regionData();
+      record('SellerStoreCreateUploadUrl', () => ({
+        sellerCreateUploadUrl: {
+          uploadUrl: 'https://s3.test/put',
+          publicUrl: 'https://cdn.test/l.jpg',
+        },
+      }));
+      await open('/store/basic-info');
+      const button = await screen.findByRole('button', { name: '로고 변경' });
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await fireEvent.press(button);
+
+      expect(await screen.findByText(STORE_COPY.logoUploading)).toBeTruthy();
+      expect(button).toBeDisabled();
+      expect(mockManip.ops).toEqual([
+        { crop: { originX: 200, originY: 0, width: 800, height: 800 } },
+      ]);
+
+      await act(() => Promise.resolve(render()));
+      expect(await screen.findByLabelText('매장 로고')).toHaveProp('source', [
+        { uri: 'https://cdn.test/l.jpg' },
+      ]);
+      expect(mockManip.ops).toEqual([
+        { crop: { originX: 200, originY: 0, width: 800, height: 800 } },
+        { save: { format: 'jpeg', compress: 0.85 } },
+      ]);
+      expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

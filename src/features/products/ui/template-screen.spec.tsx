@@ -150,6 +150,7 @@ describe('ProductCustomTemplateScreen', () => {
   beforeEach(() => {
     jest.mocked(toast.error).mockClear();
     jest.mocked(toast.success).mockClear();
+    jest.mocked(launchImageLibraryAsync).mockClear();
     mockFileSizes.set('file:///cache/p.jpg', 2048);
   });
 
@@ -171,6 +172,30 @@ describe('ProductCustomTemplateScreen', () => {
     expect(calls.SellerProductUpsertTemplate).toEqual([
       { input: { productId: '7', baseImageUrl: 'https://cdn/1.jpg', isActive: true } },
     ]);
+  });
+
+  it('베이스 이미지 선택기가 실패하면 토스트로 알리고 올리지 않는다', async () => {
+    const calls = serve(null);
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('Unsupported file type'));
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '이미지 추가 (0/1)' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+    );
+    expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
+    expect(screen.getByRole('button', { name: '이미지 추가 (0/1)' })).toBeEnabled();
+  });
+
+  it('베이스 이미지 선택을 취소하면 올리지 않는다', async () => {
+    const calls = serve(null);
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockResolvedValueOnce({ canceled: true, assets: null } as never);
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '이미지 추가 (0/1)' }));
+    await waitFor(() => expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1));
+    expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
+    expect(screen.getByText(TEMPLATE_COPY.needBase)).toBeTruthy();
   });
 
   it('슬롯을 박스와 카드로 그리고, 위치가 없는 슬롯은 기본 자리에 둔다', async () => {

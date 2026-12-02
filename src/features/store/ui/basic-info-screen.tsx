@@ -78,9 +78,12 @@ function BasicInfoForm({ initial }: { initial: BasicInfoValues }) {
     },
   });
 
+  const logoBusy = useRef(false);
   const changeLogo = async () => {
+    // 선택기가 고른 파일을 읽는 동안은 버튼이 아직 활성이라 다시 눌릴 수 있다
+    if (logoBusy.current) return;
+    logoBusy.current = true;
     try {
-      // 웹은 고른 직후 자르기에서 실패할 수 있다(브라우저가 못 여는 HEIC 등)
       const image = await pickLogo();
       if (!image) return;
       setUploading(true);
@@ -88,6 +91,7 @@ function BasicInfoForm({ initial }: { initial: BasicInfoValues }) {
     } catch (e) {
       showToast.error(storeErrorMessage(e));
     } finally {
+      logoBusy.current = false;
       setUploading(false);
     }
   };

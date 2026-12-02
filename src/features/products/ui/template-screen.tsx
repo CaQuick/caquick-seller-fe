@@ -108,10 +108,10 @@ function TemplateBody({ product }: { product: Product }) {
   const label = (slot: Slot) => slot.tokenKey || `슬롯 ${slots.indexOf(slot) + 1}`;
 
   const changeBase = async () => {
-    const [picked] = await pickImages(1);
-    if (!picked) return;
-    setUploading(true);
     try {
+      const [picked] = await pickImages(1);
+      if (!picked) return;
+      setUploading(true);
       setBaseImageUrl(await uploadProductImage(picked));
     } catch (e) {
       showToast.error(messageFor(e));

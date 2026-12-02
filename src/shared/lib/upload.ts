@@ -1,15 +1,28 @@
 import { type UploadOptions, UploadType } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import {
+  type ImagePickerOptions,
+  type ImagePickerResult,
+  launchImageLibraryAsync,
+} from 'expo-image-picker';
 
 import { ApiError } from '@/shared/api/errors';
 
-import { createUploadFile } from './upload-file';
+import { createUploadFile, releaseRendered } from './upload-file';
 
 /** schema.graphql의 UploadPurpose. codegen은 문서가 쓰는 타입만 내놓아 여기 적는다 */
 export type UploadPurpose = 'PRODUCT_IMAGE' | 'STORE_IMAGE' | 'BANNER_IMAGE';
 
 export interface PickedImage {
   uri: string;
+  width: number;
+  height: number;
+}
+
+/** 원본 픽셀 기준 자를 영역 */
+export interface CropRect {
+  originX: number;
+  originY: number;
   width: number;
   height: number;
 }
@@ -34,8 +47,8 @@ export interface UploadFile {
 
 /** expo 모듈 경계 — 테스트·다른 압축 전략은 여기만 바꾼다 */
 export interface UploadDeps {
-  /** 긴 변 ≤1600px·JPEG 0.85로 다시 저장한 파일의 uri */
-  shrink: (image: PickedImage) => Promise<string>;
+  /** (crop이 있으면 그 영역만 남겨) 긴 변 ≤1600px·JPEG 0.85로 다시 저장한 파일의 uri */
+  shrink: (image: PickedImage, crop?: CropRect) => Promise<string>;
   /** 웹은 uri를 Blob으로 읽어야 해서 비동기다 */
   createFile: (uri: string) => UploadFile | Promise<UploadFile>;
 }
@@ -44,18 +57,23 @@ export interface UploadDeps {
 export function targetSize({
   width,
   height,
-}: PickedImage): { width: number } | { height: number } | null {
+}: Pick<PickedImage, 'width' | 'height'>): { width: number } | { height: number } | null {
   if (Math.max(width, height) <= MAX_EDGE) return null;
   return width >= height ? { width: MAX_EDGE } : { height: MAX_EDGE };
 }
 
-async function shrinkWithExpo(image: PickedImage): Promise<string> {
+async function shrinkWithExpo(image: PickedImage, crop?: CropRect): Promise<string> {
   const context = ImageManipulator.manipulate(image.uri);
-  const size = targetSize(image);
+  if (crop) context.crop(crop);
+  const size = targetSize(crop ?? image);
   if (size) context.resize(size);
   const rendered = await context.renderAsync();
-  const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: JPEG_QUALITY });
-  return saved.uri;
+  try {
+    const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: JPEG_QUALITY });
+    return saved.uri;
+  } finally {
+    releaseRendered(rendered);
+  }
 }
 
 const DEFAULT_DEPS: UploadDeps = {
@@ -63,8 +81,22 @@ const DEFAULT_DEPS: UploadDeps = {
   createFile: createUploadFile,
 };
 
+/** 보관함 선택기. 실패(웹에서 사진으로 읽지 못한 파일 등)도 ApiError로 바꿔 화면이 알릴 수 있게 한다 */
+export async function launchLibrary(options: ImagePickerOptions): Promise<ImagePickerResult> {
+  try {
+    return await launchImageLibraryAsync(options);
+  } catch {
+    throw new ApiError(
+      '사진을 열 수 없습니다. 다른 파일을 골라 주세요.',
+      'BAD_USER_INPUT',
+      null,
+      400,
+    );
+  }
+}
+
 /**
- * 축소 → 파일 크기 → presign → PUT → publicUrl.
+ * (자르기 →) 축소 → 파일 크기 → presign → PUT → publicUrl.
  * presign의 contentLength·contentType이 서명에 들어가므로 축소를 먼저 하고 축소된 파일의 크기로 발급받는다.
  */
 export async function uploadImage(
@@ -72,8 +104,9 @@ export async function uploadImage(
   image: PickedImage,
   presign: Presign,
   deps: UploadDeps = DEFAULT_DEPS,
+  crop?: CropRect,
 ): Promise<string> {
-  const uri = await deps.shrink(image);
+  const uri = await deps.shrink(image, crop);
   const file = await deps.createFile(uri);
   const size = file.size ?? 0;
   if (size < 1) throw new ApiError('빈 파일입니다.', 'BAD_USER_INPUT', null, 400);

@@ -52,7 +52,10 @@ function ImagesBody({ product }: { product: Product }) {
   };
 
   const add = async () => {
-    const picked = await pickImages(MAX_IMAGES - total);
+    const picked = await pickImages(MAX_IMAGES - total).catch((e: unknown) => {
+      showToast.error(messageFor(e));
+      return [];
+    });
     await Promise.all(
       picked.map(async (image) => {
         const key = `up-${++seq}`;

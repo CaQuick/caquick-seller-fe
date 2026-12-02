@@ -140,6 +140,7 @@ describe('ProductImagesScreen', () => {
   beforeEach(() => {
     jest.mocked(toast.error).mockClear();
     jest.mocked(toast.success).mockClear();
+    jest.mocked(launchImageLibraryAsync).mockClear();
     mockFileSizes.set('file:///cache/p.jpg', 2048);
   });
 
@@ -187,6 +188,52 @@ describe('ProductImagesScreen', () => {
       expect(toast.error).toHaveBeenCalledWith('이미지는 최소 1장 이상이어야 합니다.'),
     );
     expect(screen.getByLabelText('상품 이미지 2')).toBeTruthy();
+  });
+
+  it('선택기가 실패하면 토스트로 알리고 아무것도 올리지 않는다', async () => {
+    const calls = serve([img(1), img(2)]);
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('Unsupported file type'));
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '이미지 추가 (2/6)' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+    );
+    expect(calls.SellerUploadsCreateUploadUrl).toBeUndefined();
+    expect(screen.queryByLabelText(/처리 중/)).toBeNull();
+  });
+
+  it('올리는 동안 칸을 처리 중으로 두고, 실패하면 알린 뒤 칸을 거둔다', async () => {
+    serve([img(1), img(2)]);
+    let respond!: () => void;
+    const gate = new Promise<void>((resolve) => (respond = resolve));
+    server.use(
+      graphql.mutation('SellerUploadsCreateUploadUrl', async () => {
+        await gate;
+        return HttpResponse.json({
+          data: null,
+          errors: [
+            graphqlError({
+              message: '업로드 주소를 만들 수 없습니다.',
+              code: 'S3_PRESIGN_FAILED',
+              classification: 'INTERNAL_SERVER_ERROR',
+              statusCode: 503,
+            }),
+          ],
+        });
+      }),
+    );
+    jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: 'file:///a.jpg', width: 800, height: 800 }],
+    } as never);
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '이미지 추가 (2/6)' }));
+    expect(await screen.findByLabelText('상품 이미지 3 처리 중')).toBeTruthy();
+    respond();
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('업로드 주소를 만들 수 없습니다.'),
+    );
+    await waitFor(() => expect(screen.queryByLabelText('상품 이미지 3')).toBeNull());
   });
 
   it('추가는 남은 칸만큼 골라 올린 뒤 등록하고, 끌어 둔 순서는 지킨다', async () => {

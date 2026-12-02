@@ -257,6 +257,18 @@ describe('1/3 기본 정보', () => {
     expect(screen.getByRole('button', { name: '이미지 추가 (1/6)' })).toBeTruthy();
   });
 
+  it('이미지 선택기가 실패하면 토스트로 알리고 초안에 넣지 않는다', async () => {
+    const calls = presign();
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('Unsupported file type'));
+    await openCreate();
+    await fireEvent.press(await screen.findByRole('button', { name: '이미지 추가 (0/6)' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+    );
+    expect(calls).toEqual([]);
+    expect(useDraftStore.getState().draft.images).toEqual([]);
+  });
+
   it('필수값을 채우면 2/3으로 넘어간다', async () => {
     presign();
     picked('file:///a.jpg');
@@ -567,6 +579,57 @@ describe('2/3 옵션', () => {
     expect(useDraftStore.getState().draft.optionGroups[0]!.items[0]!.imageUrl).toBe(
       'https://cdn/2.jpg',
     );
+  });
+
+  it('옵션 썸네일은 올리는 동안 바쁨으로 두고, 선택을 취소하면 올리지 않는다', async () => {
+    useDraftStore.getState().restore(FILLED);
+    let respond!: () => void;
+    const gate = new Promise<void>((resolve) => (respond = resolve));
+    server.use(
+      graphql.mutation('SellerUploadsCreateUploadUrl', async () => {
+        await gate;
+        return HttpResponse.json({
+          data: {
+            sellerCreateUploadUrl: {
+              uploadUrl: 'https://s3/put/1',
+              publicUrl: 'https://cdn/1.jpg',
+            },
+          },
+        });
+      }),
+    );
+    picked('file:///o.jpg');
+    await openCreate('/products/new/options');
+    const thumb = await screen.findByRole('button', { name: '0호 케이크 10cm 이미지 추가' });
+    await fireEvent.press(thumb);
+    await waitFor(() => expect(thumb).toBeBusy());
+    respond();
+    expect(await screen.findByRole('button', { name: '0호 케이크 10cm 이미지 변경' })).toBeTruthy();
+
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockResolvedValueOnce({ canceled: true, assets: null } as never);
+    await fireEvent.press(screen.getByRole('button', { name: '0호 케이크 10cm 이미지 변경' }));
+    await waitFor(() => expect(launchImageLibraryAsync).toHaveBeenCalledTimes(2));
+    expect(useDraftStore.getState().draft.optionGroups[0]!.items[0]!.imageUrl).toBe(
+      'https://cdn/1.jpg',
+    );
+    expect(screen.getByRole('button', { name: '0호 케이크 10cm 이미지 변경' })).not.toBeBusy();
+  });
+
+  it('옵션 썸네일 선택기가 실패하면 토스트로 알리고 올리지 않는다', async () => {
+    useDraftStore.getState().restore(FILLED);
+    const calls = presign();
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('Unsupported file type'));
+    await openCreate('/products/new/options');
+    await fireEvent.press(
+      await screen.findByRole('button', { name: '0호 케이크 10cm 이미지 추가' }),
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('사진을 열 수 없습니다. 다른 파일을 골라 주세요.'),
+    );
+    expect(calls).toEqual([]);
+    expect(screen.getByRole('button', { name: '0호 케이크 10cm 이미지 추가' })).toBeEnabled();
   });
 });
 

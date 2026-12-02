@@ -281,10 +281,10 @@ function ItemThumb({
 }) {
   const [uploading, setUploading] = useState(false);
   const changeImage = async () => {
-    const [picked] = await pickImages(1);
-    if (!picked) return;
-    setUploading(true);
     try {
+      const [picked] = await pickImages(1);
+      if (!picked) return;
+      setUploading(true);
       onImage(await uploadProductImage(picked));
     } catch (e) {
       showToast.error(messageFor(e));

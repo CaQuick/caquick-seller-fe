@@ -5,12 +5,29 @@ import { mockFileSizes, mockUploads } from '@/test/mocks';
 import { server } from '@/test/msw/server';
 
 import { type PresignInput, uploadImage } from './upload';
-import { createUploadFile as createNativeFile } from './upload-file';
+import type * as Native from './upload-file';
 import { createUploadFile as createWebFile } from './upload-file.web';
+
+// uploadImage의 기본 경로를 웹 구현으로 돌린다. 네이티브 구현은 requireActual로 따로 본다
+jest.mock('./upload-file', () => jest.requireActual<object>('./upload-file.web'));
+const native = jest.requireActual<typeof Native>('./upload-file');
 
 // 웹 축소 결과는 blob: URL이지만 jest의 URL·fetch는 blob:을 다루지 못해 MSW가 주는 주소로 대신한다
 const SHRUNK = 'http://local.test/shrunk.jpg';
+const RENDERED = 'blob:http://local.test/rendered';
 const PUT_URL = 'https://s3.test/put';
+
+/** 웹 manipulator처럼 renderAsync가 PNG blob: URL(uri)을, saveAsync가 축소 결과 uri를 준다 */
+const mockSave = jest.fn(() => Promise.resolve({ uri: SHRUNK, width: 100, height: 100 }));
+jest.mock('expo-image-manipulator', () => ({
+  SaveFormat: { JPEG: 'jpeg' },
+  ImageManipulator: {
+    manipulate: () => ({
+      renderAsync: () =>
+        Promise.resolve({ uri: 'blob:http://local.test/rendered', saveAsync: mockSave }),
+    }),
+  },
+}));
 
 // Content-Type 없이 준다 — PUT의 Content-Type이 Blob 타입이 아니라 넘긴 헤더에서 오는지 보려고
 function serveShrunk(bytes: Uint8Array) {
@@ -99,16 +116,56 @@ describe('웹 업로드', () => {
   });
 });
 
+describe('웹 blob: URL 해제', () => {
+  let revoke: jest.SpyInstance;
+  beforeEach(() => {
+    revoke = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  });
+  afterEach(() => revoke.mockRestore());
+  const revoked = () => revoke.mock.calls.map(([uri]) => uri as string);
+
+  it('렌더 PNG는 저장 직후, 축소 결과는 읽은 직후 놓고 고른 원본 uri는 미리보기에 쓰므로 두고 간다', async () => {
+    serveShrunk(new Uint8Array([1, 2]));
+    const puts = storage();
+    await expect(uploadImage('PRODUCT_IMAGE', image, presignOk())).resolves.toBe(
+      'https://cdn.test/a.jpg',
+    );
+    expect(revoked()).toEqual([RENDERED, SHRUNK]);
+    expect(puts).toHaveLength(1);
+  });
+
+  it('축소 결과를 읽다 실패해도 놓는다', async () => {
+    server.use(http.get(SHRUNK, () => HttpResponse.error()));
+    const presign = presignOk();
+    await expect(uploadImage('PRODUCT_IMAGE', image, presign)).rejects.toThrow();
+    expect(revoked()).toEqual([RENDERED, SHRUNK]);
+    expect(presign).not.toHaveBeenCalled();
+  });
+
+  it('저장이 실패해도 렌더 PNG를 놓는다', async () => {
+    mockSave.mockRejectedValueOnce(new Error('encode'));
+    await expect(uploadImage('PRODUCT_IMAGE', image, presignOk())).rejects.toThrow('encode');
+    expect(revoked()).toEqual([RENDERED]);
+  });
+});
+
 // 반증: 네이티브는 지금처럼 expo-file-system File이 크기와 PUT을 맡고 fetch에 닿지 않는다(MSW가 막는다)
 describe('네이티브 업로드 파일', () => {
   it('expo-file-system File을 그대로 쓴다', async () => {
     mockFileSizes.set('file:///cache/shrunk.jpg', 42);
-    const file = createNativeFile('file:///cache/shrunk.jpg');
+    const file = native.createUploadFile('file:///cache/shrunk.jpg');
     expect(file).toBeInstanceOf(File);
     expect(file.size).toBe(42);
     await file.upload(PUT_URL, { httpMethod: 'PUT' });
     expect(mockUploads).toEqual([
       { uri: 'file:///cache/shrunk.jpg', url: PUT_URL, options: { httpMethod: 'PUT' } },
     ]);
+  });
+
+  it('렌더 결과는 따로 놓지 않는다', () => {
+    const revoke = jest.spyOn(URL, 'revokeObjectURL');
+    native.releaseRendered({ uri: RENDERED } as never);
+    expect(revoke).not.toHaveBeenCalled();
+    revoke.mockRestore();
   });
 });
