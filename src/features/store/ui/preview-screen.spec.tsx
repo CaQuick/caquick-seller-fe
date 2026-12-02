@@ -1,6 +1,6 @@
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { graphql, HttpResponse } from 'msw';
-import { StyleSheet } from 'react-native';
+import { type StyleProp, StyleSheet, type ViewStyle } from 'react-native';
 
 import { type SellerStoreMyStoreQuery } from '@/graphql/generated/graphql';
 import * as screenWidth from '@/shared/lib/screen-width';
@@ -175,7 +175,18 @@ describe('구매자 화면 미리보기', () => {
     await waitFor(() => expect(screen.queryByTestId('product-preview')).toBeNull());
   });
 
-  // 웹은 창이 넓어도 폰 폭 열 안에 두 칸을 놓는다 — 창 폭(useWindowDimensions)을 쓰면 카드가 열 밖으로 넘친다
+  const cardWidth = async () =>
+    StyleSheet.flatten(
+      (await screen.findByRole('button', { name: '그림일기 케이크 미리보기' })).props
+        .style as StyleProp<ViewStyle>,
+    ).width;
+  const layoutHeader = (width: number) =>
+    fireEvent(screen.getByTestId('preview-header'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width, height: 300 } },
+    });
+
+  // 웹은 창이 넓어도 폰 폭 열 안에 두 칸을 놓는다 — 창 폭(useWindowDimensions)을 쓰면 카드가 열 밖으로 넘친다.
+  // 네이티브는 잰 폭이 화면 폭 - 좌우 여백과 같아 첫 그림과 결과가 같다
   it('상품 카드 폭은 화면 폭에서 좌우 여백과 칸 사이를 뺀 절반이다', async () => {
     const width = jest.spyOn(screenWidth, 'useScreenWidth').mockReturnValue(430);
     server.use(
@@ -184,10 +195,24 @@ describe('구매자 화면 미리보기', () => {
     );
     products(() => [card('10', '그림일기 케이크', 35000)]);
     await open();
-    const cardButton = await screen.findByRole('button', { name: '그림일기 케이크 미리보기' });
-    expect(StyleSheet.flatten(cardButton.props.style)).toMatchObject({
-      width: (430 - 40 - 10) / 2,
-    });
+    expect(await cardWidth()).toBe((430 - 40 - 10) / 2);
+    await layoutHeader(430 - 40);
+    expect(await cardWidth()).toBe((430 - 40 - 10) / 2);
+    width.mockRestore();
+  });
+
+  // 웹은 세로 스크롤바(예: 15px)가 콘텐츠 폭을 줄인다 — 화면 폭으로 나누면 오른쪽 칸이 여백을 먹는다
+  it('실제 콘텐츠 폭이 화면 폭보다 좁으면 잰 폭으로 두 칸을 나눈다', async () => {
+    const width = jest.spyOn(screenWidth, 'useScreenWidth').mockReturnValue(430);
+    server.use(
+      gqlOk('SellerStoreMyStore', { sellerMyStore: STORE }),
+      gqlOk('SellerStorePreviewDetail', DETAIL),
+    );
+    products(() => [card('10', '그림일기 케이크', 35000)]);
+    await open();
+    await screen.findByText('그림일기 케이크');
+    await layoutHeader(430 - 15 - 40);
+    expect(await cardWidth()).toBe((430 - 15 - 40 - 10) / 2);
     width.mockRestore();
   });
 

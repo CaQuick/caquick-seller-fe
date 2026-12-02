@@ -133,6 +133,8 @@ function ProductPreview({ productId, onClose }: { productId: string; onClose: ()
 
 function PreviewBody({ storeId, logoUrl }: { storeId: string; logoUrl?: string | null }) {
   const width = useScreenWidth();
+  // 좌우 여백 안쪽 폭. 웹은 세로 스크롤바가 콘텐츠 폭을 줄여 화면 폭으로 나누면 칸이 넘친다
+  const [innerWidth, setInnerWidth] = useState<number | null>(null);
   const [tab, setTab] = useState(ALL_CATEGORIES);
   const [openId, setOpenId] = useState<string | null>(null);
   const detail = useQuery(previewQueryOptions(storeId));
@@ -153,10 +155,10 @@ function PreviewBody({ storeId, logoUrl }: { storeId: string; logoUrl?: string |
   }
 
   const store = detail.data.storeDetail;
-  const cardWidth = (width - 40 - 10) / 2;
+  const cardWidth = ((innerWidth ?? width - 40) - 10) / 2;
   const items = products.data?.pages.flatMap((page) => page.items.map((i) => i.product)) ?? [];
   const header = (
-    <>
+    <View testID="preview-header" onLayout={(e) => setInnerWidth(e.nativeEvent.layout.width)}>
       <View className="mt-4 rounded-lg bg-tint2 p-3">
         <Text className="text-center font-sans text-sm font-medium tracking-tight text-text3">
           {PREVIEW_COPY.banner}
@@ -194,7 +196,7 @@ function PreviewBody({ storeId, logoUrl }: { storeId: string; logoUrl?: string |
         accessibilityLabel="카테고리"
       />
       <View className="h-1.5" />
-    </>
+    </View>
   );
 
   return (
