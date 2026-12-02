@@ -87,6 +87,19 @@ describe('BootSplash', () => {
     expect(useSessionStore.getState().status).toBe('authenticated');
   });
 
+  it('세션 복원이 예상 밖 예외로 끝나도 스플래시에 멈추지 않고 다시 시도를 띄운다', async () => {
+    // 키체인 오류처럼 요청 계층 밖에서 던지는 경우
+    mockSecureStore.set('caquick.refreshToken', 'rt');
+    jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('keychain'));
+    await open();
+    expect(await screen.findByText(AUTH_COPY.offline)).toBeTruthy();
+
+    server.use(restOk('/seller/refresh', session), gqlOk('SellerAuthMe', { sellerMe: me }));
+    await fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
+    await waitFor(() => expect(splash()).toBeNull());
+    expect(useSessionStore.getState().status).toBe('authenticated');
+  });
+
   describe('로딩 점', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());

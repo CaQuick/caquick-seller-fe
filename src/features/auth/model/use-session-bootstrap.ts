@@ -11,11 +11,12 @@ export type BootPhase = 'loading' | 'offline' | 'ready';
 export function useSessionBootstrap(): { phase: BootPhase; retry: () => void } {
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<BootPhase>('loading');
-  // 재시도는 사용자가 고른다 — 장애면 바로 offline으로
+  // 재시도는 사용자가 고른다 — 장애도, 예상 밖 예외(저장소 등)도 스플래시에 멈추지 않고 바로 offline으로
   const start = useCallback(
     () =>
       bootstrap(() => queryClient.fetchQuery({ ...sellerMeQueryOptions(), retry: false })).then(
         setPhase,
+        () => setPhase('offline'),
       ),
     [queryClient],
   );
