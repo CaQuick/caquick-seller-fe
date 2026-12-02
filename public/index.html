@@ -2,7 +2,11 @@
 <html lang="%LANG_ISO_CODE%">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <!-- maximum-scale=1: iOS Safari가 16px 미만 입력란에 포커스할 때 화면을 확대하지 않게(핀치 확대는 iOS가 그대로 허용) -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, shrink-to-fit=no"
+    />
     <!-- 판매자 전용 화면이라 검색에 노출하지 않는다(robots.txt와 함께) -->
     <meta name="robots" content="noindex, nofollow" />
     <title>%WEB_TITLE%</title>
