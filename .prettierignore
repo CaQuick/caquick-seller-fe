@@ -6,3 +6,5 @@ src/graphql/generated
 schema/schema.graphql
 expo-env.d.ts
 assets
+# HTML로 추론해 add_header를 여러 줄로 접는다(지시어 1개 = 1줄)
+infra/*.inc
