@@ -14,7 +14,7 @@ import { useOtaUpdate } from '@/features/settings';
 import { bindOnlineManager, disposeWsClient } from '@/shared/api';
 import { colors } from '@/shared/config/tokens';
 import { installWebFonts } from '@/shared/lib/web-fonts';
-import { AppToaster } from '@/shared/ui';
+import { AppToaster, PhoneColumn } from '@/shared/ui';
 
 void SplashScreen.preventAutoHideAsync();
 installWebFonts();
@@ -42,14 +42,16 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView className="flex-1">
       <QueryClientProvider client={queryClient}>
-        <BottomSheetModalProvider>
-          <StatusBar style="dark" />
-          <Stack
-            screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}
-          />
-          <BootSplash />
-          <AppToaster />
-        </BottomSheetModalProvider>
+        <PhoneColumn>
+          <BottomSheetModalProvider>
+            <StatusBar style="dark" />
+            <Stack
+              screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}
+            />
+            <BootSplash />
+            <AppToaster />
+          </BottomSheetModalProvider>
+        </PhoneColumn>
       </QueryClientProvider>
     </GestureHandlerRootView>
   );

@@ -6,9 +6,10 @@ import {
   TRenderEngineProvider,
 } from '@native-html/render';
 import { type ReactNode, useMemo } from 'react';
-import { Linking, useWindowDimensions } from 'react-native';
+import { Linking } from 'react-native';
 
 import { colors, fontFamily, fontSize, tracking } from '@/shared/config/tokens';
+import { useScreenWidth } from '@/shared/lib/screen-width';
 
 import { safeHref, sanitizeHtml } from '../model/sanitize-html';
 
@@ -51,7 +52,7 @@ export function HtmlProvider({ children }: { children: ReactNode }) {
 
 /** 서식 본문(FAQ 자동응답). 허용 태그만 남긴 DOM을 그린다 */
 export function HtmlBody({ html }: { html: string }) {
-  const { width } = useWindowDimensions();
+  const width = useScreenWidth();
   const source = useMemo(() => ({ dom: sanitizeHtml(html) }), [html]);
   return <RenderHTMLSource source={source} contentWidth={width * 0.7} />;
 }

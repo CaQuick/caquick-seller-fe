@@ -146,6 +146,8 @@ describe('앱 셸', () => {
     await router;
     expect(await screen.findByText('관리자에게 받은 매장 계정으로 로그인해 주세요')).toBeTruthy();
     expect(router.getPathname()).toBe('/login');
+    // 폰 폭 열은 웹 전용 — 네이티브 루트에는 감싸는 View가 없다
+    expect(screen.queryByTestId('phone-column')).toBeNull();
   });
 
   it('refreshToken이 있으면 복원해 홈 탭을 띄우고, 세션이 끝나면 로그인으로 돌아간다', async () => {
