@@ -191,13 +191,13 @@ launchctl list | grep actions.runner        # 러너 3개(be·admin·seller)
 
 판매자 웹(`https://seller.caquick.com`)은 nginx 정적 이미지 1개다. BE compose(프로젝트 `caquick`)의 네트워크 `caquick_default`에 external로 참여하고, BE 쪽 cloudflared가 `seller.caquick.com → http://caquick-seller-web:80`으로 라우팅한다. 인바운드 포트는 열지 않는다. 관리자 FE(`caquick-admin`, 8090)와 같은 구조다.
 
-| 파일                         | 역할                                                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `Dockerfile`·`.dockerignore` | `pnpm install` → `expo export --platform web`(`.env.production`의 `EXPO_PUBLIC_*`) → `nginx:1.27-alpine`          |
-| `infra/nginx.conf`           | SPA 폴백, `/healthz`, gzip(js·css·json·svg·otf), `/_expo/static/`·`/assets/` 1년 immutable, `index.html` no-cache |
-| `infra/security-headers.inc` | CSP·X-Frame-Options·Permissions-Policy·X-Robots-Tag 등. 지시어 1개 = 1줄(따옴표 안 줄바꿈은 cloudflared 502)      |
-| `infra/web-compose.yml`      | 서비스 `web`(컨테이너 `caquick-seller-web`), 진단용 `127.0.0.1:8091`, 메모리 64m                                  |
-| `infra/web-deploy.sh`        | pull → up → healthy 대기(90초) → 이미지 정리. healthy가 안 되면 비영 종료로 잡을 실패시킨다                       |
+| 파일                         | 역할                                                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `Dockerfile`·`.dockerignore` | `pnpm install` → `expo export --platform web`(`.env.production`의 `EXPO_PUBLIC_*`) → `nginx:1.27-alpine`                      |
+| `infra/nginx.conf`           | SPA 폴백, `/healthz`, gzip(js·css·json·svg·otf, woff2 제외), `/_expo/static/`·`/assets/` 1년 immutable, `index.html` no-cache |
+| `infra/security-headers.inc` | CSP·X-Frame-Options·Permissions-Policy·X-Robots-Tag 등. 지시어 1개 = 1줄(따옴표 안 줄바꿈은 cloudflared 502)                  |
+| `infra/web-compose.yml`      | 서비스 `web`(컨테이너 `caquick-seller-web`), 진단용 `127.0.0.1:8091`, 메모리 64m                                              |
+| `infra/web-deploy.sh`        | pull → up → healthy 대기(90초) → 이미지 정리. healthy가 안 되면 비영 종료로 잡을 실패시킨다                                   |
 
 ### 흐름
 
