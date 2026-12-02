@@ -8,6 +8,7 @@ export const SETTINGS_COPY = {
   version: '버전',
   build: (version: string, build: string | null) =>
     build ? `${version} (빌드 ${build})` : version,
+  webVersion: (version: string) => (version ? `웹 · ${version}` : '웹'),
   updateCheck: '업데이트 확인',
   updateDisabled: '개발 빌드에서는 확인할 수 없어요',
   updateChecking: '확인 중…',

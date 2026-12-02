@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Platform, ScrollView, Text } from 'react-native';
 
 import { logout, useSellerMe } from '@/features/auth';
 import { Button, ConfirmSheet, MenuGroup, MenuRow, SectionHeader, showToast } from '@/shared/ui';
@@ -13,18 +13,25 @@ import { SETTINGS_COPY as C } from '../model/copy';
 import { useUpdateCheck } from '../model/use-update-check';
 import { PermissionRow } from './permission-row';
 
-const VERSION = C.build(
-  Constants.expoConfig?.version ?? '',
-  Constants.platform?.ios?.buildNumber ??
-    Constants.platform?.android?.versionCode?.toString() ??
-    null,
-);
+/** 웹은 빌드 번호가 없다 */
+function versionLabel() {
+  const version = Constants.expoConfig?.version ?? '';
+  if (Platform.OS === 'web') return C.webVersion(version);
+  const { ios, android } = Constants.platform ?? {};
+  return C.build(version, ios?.buildNumber ?? android?.versionCode?.toString() ?? null);
+}
+
+function UpdateRow() {
+  const update = useUpdateCheck();
+  return (
+    <MenuRow title={C.updateCheck} description={update.description} onPress={update.onPress} />
+  );
+}
 
 /** 설정: 계정(읽기 전용 + 비밀번호 변경)·앱(버전·업데이트·알림 권한)·로그아웃 */
 export function SettingsScreen() {
   const me = useSellerMe();
   const store = useQuery(settingsStoreQueryOptions());
-  const update = useUpdateCheck();
   const logoutSheet = useRef<BottomSheetModal>(null);
   const [leaving, setLeaving] = useState(false);
 
@@ -54,8 +61,9 @@ export function SettingsScreen() {
       </MenuGroup>
       <SectionHeader title={C.app} />
       <MenuGroup>
-        <MenuRow title={C.version} aux={VERSION} />
-        <MenuRow title={C.updateCheck} description={update.description} onPress={update.onPress} />
+        <MenuRow title={C.version} aux={versionLabel()} />
+        {/* 웹은 새로고침이 곧 새 버전이다 */}
+        {Platform.OS === 'web' ? null : <UpdateRow />}
         <PermissionRow />
       </MenuGroup>
       <Button

@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import * as Updates from 'expo-updates';
@@ -137,6 +138,34 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(SETTINGS_COPY.logoutFailed));
     expect(useSessionStore.getState().status).toBe('authenticated');
     expect(confirm()).toBeEnabled();
+  });
+
+  describe('버전 줄', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each<[string, object | undefined, string]>([
+      ['Android는 versionCode를 빌드 번호로', { android: { versionCode: 7 } }, '1.0.0 (빌드 7)'],
+      ['빌드 번호를 모르면 버전만', undefined, '1.0.0'],
+    ])('%s 보여 준다', async (_, platform, label) => {
+      jest.replaceProperty(Constants, 'platform', platform);
+      await open();
+      expect(await screen.findByText(label)).toBeTruthy();
+    });
+
+    it('웹은 웹과 앱 버전을 보여 주고 업데이트 확인 줄은 숨긴다', async () => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await open();
+      expect(await screen.findByText('웹 · 1.0.0')).toBeTruthy();
+      expect(screen.queryByText(SETTINGS_COPY.updateCheck)).toBeNull();
+      expect(Updates.useUpdates).not.toHaveBeenCalled();
+    });
+
+    it('웹에서 앱 버전을 모르면 웹만 보여 준다', async () => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      jest.replaceProperty(Constants, 'expoConfig', null);
+      await open();
+      expect(await screen.findByText('웹')).toBeTruthy();
+    });
   });
 
   describe('업데이트 확인', () => {
