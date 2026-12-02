@@ -16,6 +16,9 @@ import { useDraftOwner, useDraftStore } from '../model/draft-store';
 import { CreateFrame, saveDraftWithToast } from './create-frame';
 import { OptionsEditor } from './options-editor';
 
+// 주소로 바로 열어 아래에 기본 단계가 없으면 back이 갈 곳이 없다
+const back = () => (router.canGoBack() ? router.back() : router.replace('/products/new/basic'));
+
 /** 상품 등록 2/3 옵션 정보. 옵션 없이도 넘어갈 수 있다 */
 export function ProductNewOptionsScreen() {
   const groups = useDraftStore((s) => s.draft.optionGroups);
@@ -31,7 +34,7 @@ export function ProductNewOptionsScreen() {
     <CreateFrame
       step={2}
       label={CREATE_COPY.step2}
-      onBack={() => router.back()}
+      onBack={back}
       actions={{
         secondary: {
           title: CREATE_COPY.saveDraft,

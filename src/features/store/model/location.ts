@@ -15,6 +15,7 @@ export const LOCATION_COPY = {
   find: '현재 위치로 찾기',
   denied: '설정에서 위치 권한을 허용해 주세요',
   openSettings: '설정 열기',
+  deniedWeb: '브라우저의 사이트 설정에서 위치 권한을 허용해 주세요',
   notFound: '현재 위치의 지역을 찾지 못했어요. 검색으로 선택해 주세요',
   positionFailed: '현재 위치를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요',
 } as const;

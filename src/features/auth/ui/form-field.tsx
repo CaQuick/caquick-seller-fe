@@ -4,6 +4,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { colors, shadow } from '@/shared/config/tokens';
 import { cn } from '@/shared/lib/cn';
+import { webInputStyle } from '@/shared/ui';
 
 interface FieldProps extends Omit<TextInputProps, 'style' | 'className' | 'secureTextEntry'> {
   label: string;
@@ -52,6 +53,7 @@ export function AuthField({ label, error, invalid, hint, secret, ...input }: Fie
           accessibilityLabel={label}
           secureTextEntry={secret === true && hidden}
           placeholderTextColor={colors.placeholder}
+          style={webInputStyle()}
           className="h-full flex-1 font-sans text-lg tracking-tight text-ink"
         />
         {secret ? (

@@ -6,9 +6,10 @@ import {
   TRenderEngineProvider,
 } from '@native-html/render';
 import { type ReactNode, useMemo } from 'react';
-import { Linking, useWindowDimensions } from 'react-native';
+import { Linking } from 'react-native';
 
-import { colors, fontFamily, fontSize, tracking } from '@/shared/config/tokens';
+import { colors, fontFamily, fontName, fontSize, tracking } from '@/shared/config/tokens';
+import { useScreenWidth } from '@/shared/lib/screen-width';
 
 import { safeHref, sanitizeHtml } from '../model/sanitize-html';
 
@@ -23,7 +24,14 @@ const TAGS: Record<string, MixedStyleDeclaration> = {
   p: { marginTop: 0, marginBottom: 4 },
   a: { color: colors.primaryStrong },
 };
-const SYSTEM_FONTS = [fontFamily];
+// 렌더러는 font-family 목록을 지원 글꼴 하나로 줄인다 — 이름을 목록으로 되돌려 웹의 대체 글꼴을 지킨다.
+// 일반 family도 같은 목록(인라인 CSS를 끄고 허용 태그에 고정폭이 없어 본문은 BASE 글꼴만 쓴다)
+const FALLBACK_FONTS = {
+  [fontName]: fontFamily,
+  'sans-serif': fontFamily,
+  serif: fontFamily,
+  monospace: fontFamily,
+};
 const RENDERERS_PROPS: Partial<RenderersProps> = {
   a: { onPress: (_, href) => void openSafe(href) },
 };
@@ -39,7 +47,7 @@ export function HtmlProvider({ children }: { children: ReactNode }) {
     <TRenderEngineProvider
       baseStyle={BASE}
       tagsStyles={TAGS}
-      systemFonts={SYSTEM_FONTS}
+      fallbackFonts={FALLBACK_FONTS}
       enableCSSInlineProcessing={false}
     >
       <RenderHTMLConfigProvider renderersProps={RENDERERS_PROPS}>
@@ -51,7 +59,7 @@ export function HtmlProvider({ children }: { children: ReactNode }) {
 
 /** 서식 본문(FAQ 자동응답). 허용 태그만 남긴 DOM을 그린다 */
 export function HtmlBody({ html }: { html: string }) {
-  const { width } = useWindowDimensions();
+  const width = useScreenWidth();
   const source = useMemo(() => ({ dom: sanitizeHtml(html) }), [html]);
   return <RenderHTMLSource source={source} contentWidth={width * 0.7} />;
 }

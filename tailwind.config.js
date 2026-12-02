@@ -2,6 +2,7 @@
 const {
   colors,
   radius,
+  fontFamilyFor,
   fontSize,
   letterSpacing,
   shadow,
@@ -22,7 +23,9 @@ module.exports = {
     extend: {
       colors: kebab(colors),
       borderRadius: px(radius),
-      fontFamily: { sans: ['Pretendard'] },
+      // NativeWind는 플랫폼마다 이 설정을 따로 읽는다(NATIVEWIND_OS). nativewind/theme의 platformSelect는
+      // 웹 CSS에도 네이티브 함수 문법을 내보내 쓰지 않는다
+      fontFamily: { sans: [fontFamilyFor(process.env.NATIVEWIND_OS)] },
       fontSize: Object.fromEntries(
         Object.entries(fontSize).map(([k, { size, lineHeight }]) => [
           k,

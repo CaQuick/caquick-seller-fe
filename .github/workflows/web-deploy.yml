@@ -1,0 +1,148 @@
+name: Web Deploy
+
+# 판매자 웹 자동 배포. Web Image가 main에서 성공하면 맥미니(macmini-seller)가 compose·스크립트 복사 → .env 생성 → web-deploy.sh(pull·up·healthy) → Discord.
+# 롤백 = workflow_dispatch에 이전 sha. Release와 같은 러너라 네이티브 빌드가 돌고 있으면 그 뒤로 줄을 선다.
+on:
+  workflow_run:
+    workflows: [Web Image]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: '배포할 이미지 태그(전체 sha). 비우면 지금 main 끝 커밋'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: read
+  actions: read # 수동 실행의 CI 성공 확인
+
+concurrency:
+  group: seller-web-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Environment에 브랜치 규칙이 없어 수동 실행은 main에서만 받는다(infra/는 실행한 ref에서 꺼낸다)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'workflow_run' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: [self-hosted, macOS, ARM64, macmini-seller]
+    environment: production
+    timeout-minutes: 15
+    env:
+      DEPLOY_DIR: ${{ vars.SELLER_WEB_DEPLOY_DIR || '/Users/cha/caquick-seller-web-deploy' }}
+      IMAGE: ghcr.io/caquick/caquick-seller-web
+
+    steps:
+      - name: Checkout (infra만)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: infra
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      # 식은 셸에 직접 넣지 않고 env를 거친다. 가변 태그는 없으므로 전체 sha만 받는다
+      - name: Resolve image tag
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.image_tag }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then tag=$INPUT_TAG
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then tag=$MAIN_SHA
+          else tag=$RUN_SHA; fi
+          [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo "image_tag은 전체 커밋 sha(40 hex)만: $tag" >&2; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # 자동 배포는 CI 성공 → Web Image 성공을 거쳐 오지만 수동 실행은 아니다. 그 sha의 main push CI가 성공했어야 배포한다
+      - name: Require CI success (수동 실행)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          n=$(gh api "repos/$REPO/actions/workflows/pr-check.yml/runs?head_sha=$TAG&event=push&branch=main&status=success" --jq .total_count)
+          [ "$n" -gt 0 ] || { echo "$TAG: main push CI 성공 기록이 없어 배포하지 않는다" >&2; exit 1; }
+
+      # 빌드 완료 순서는 커밋 순서와 다를 수 있다: main 끝이 아닌 커밋의 이미지는 자동 배포하지 않는다.
+      # github.sha는 이벤트 시점 값이라 옛 실행을 Re-run하면 옛 sha끼리 같아진다. 지금 main 끝은 API로 읽는다
+      - name: Skip if not the current main head
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          MAIN_SHA=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          if [ "$RUN_SHA" != "$MAIN_SHA" ]; then
+            echo "main 끝($MAIN_SHA)이 아닌 빌드($RUN_SHA), 배포 건너뜀"
+            echo "SKIP_DEPLOY=1" >> "$GITHUB_ENV"
+          fi
+
+      # 맥 러너의 docker CLI는 auth가 없는 설정이면 키체인 helper를 자동 감지하고, launchd 세션에는 키체인 UI가 없어
+      # login이 -25308로 죽는다. auths 항목이 있는 잡 전용 DOCKER_CONFIG를 쓰고, 데몬 주소는 지금 컨텍스트에서 읽어 넘긴다
+      - name: Isolated docker config (no keychain helper)
+        if: env.SKIP_DEPLOY != '1'
+        run: |
+          set -euo pipefail
+          host=$(docker context inspect --format '{{ .Endpoints.docker.Host }}')
+          dir="$RUNNER_TEMP/docker-config"
+          mkdir -p "$dir" && chmod 700 "$dir"
+          printf '{"auths":{"ghcr.io":{}}}\n' > "$dir/config.json"
+          [ -d "$HOME/.docker/cli-plugins" ] && ln -sfn "$HOME/.docker/cli-plugins" "$dir/cli-plugins"
+          DOCKER_CONFIG=$dir DOCKER_HOST=$host docker compose version > /dev/null
+          { echo "DOCKER_CONFIG=$dir"; echo "DOCKER_HOST=$host"; } >> "$GITHUB_ENV"
+
+      - name: Login to GHCR
+        if: env.SKIP_DEPLOY != '1'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy compose·script + write .env (600)
+        if: env.SKIP_DEPLOY != '1'
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+          # 진단용 호스트 포트(127.0.0.1). 다른 컨테이너와 겹치면 Environment 변수로 바꾼다
+          SELLER_WEB_HOST_PORT: ${{ vars.SELLER_WEB_HOST_PORT || '8091' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$DEPLOY_DIR"
+          install -m 644 infra/web-compose.yml "$DEPLOY_DIR/web-compose.yml"
+          install -m 755 infra/web-deploy.sh "$DEPLOY_DIR/web-deploy.sh"
+          umask 077
+          tmp=$(mktemp "$DEPLOY_DIR/.env.XXXXXX")
+          printf 'IMAGE=%s\nIMAGE_TAG=%s\nSELLER_WEB_HOST_PORT=%s\n' "$IMAGE" "$IMAGE_TAG" "$SELLER_WEB_HOST_PORT" > "$tmp"
+          chmod 600 "$tmp" && mv -f "$tmp" "$DEPLOY_DIR/.env"
+
+      - name: Deploy
+        if: env.SKIP_DEPLOY != '1'
+        run: bash "$DEPLOY_DIR/web-deploy.sh"
+
+      - name: Discord
+        if: always() && env.SKIP_DEPLOY != '1'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          STATUS: ${{ job.status }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$DISCORD_WEBHOOK_URL" ] || { echo "DISCORD_WEBHOOK_URL 없음, 알림 생략"; exit 0; }
+          if [ "$STATUS" = success ]; then color=3066993; title="웹 배포 성공"; else color=15158332; title="웹 배포 실패"; fi
+          desc=$(printf 'caquick-seller-web %s\n%s' "${TAG:--}" "$RUN_URL")
+          payload=$(jq -n --arg t "$title" --arg d "$desc" --argjson c "$color" '{embeds:[{title:$t,description:$d,color:$c}]}')
+          curl -fsS -H 'content-type: application/json' -d "$payload" "$DISCORD_WEBHOOK_URL" > /dev/null || echo "Discord 전송 실패"

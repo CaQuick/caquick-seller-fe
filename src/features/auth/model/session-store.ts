@@ -9,7 +9,7 @@ type SessionPayload = Pick<CredentialSession, 'accessToken' | 'mustChangePasswor
 
 interface SessionState {
   status: SessionStatus;
-  /** 메모리에만 둔다. refreshToken은 SecureStore(session.ts)에만 있다 */
+  /** 메모리에만 둔다. refresh 토큰은 앱은 SecureStore, 웹은 HttpOnly 쿠키에만 있다(session-token) */
   accessToken: string | null;
   /** accessToken 만료 시각(epoch ms). 선제 refresh 타이머가 읽는다 */
   expiresAt: number | null;

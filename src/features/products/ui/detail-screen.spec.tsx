@@ -285,6 +285,46 @@ describe('ProductDetailScreen', () => {
     expect(screen.queryByTestId('buyer-preview')).toBeNull();
   });
 
+  it('구매자 화면은 할인 없는 상품을 정가로, 후기가 없으면 없다고 보여 준다', async () => {
+    server.use(
+      detailOk(),
+      gqlOk('SellerProductBuyerPreview', {
+        productDetail: {
+          ...BUYER.productDetail,
+          description: '레터링 문구를 적어 주세요',
+          purchaseNotice: null,
+          salePrice: null,
+          discountRate: 0,
+          optionGroups: [],
+        },
+        productReviews: { totalCount: 0 },
+      }),
+    );
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '구매자 화면으로 보기' }));
+    const sheet = within(screen.getByTestId('buyer-preview'));
+    expect(await sheet.findByText('레터링 문구를 적어 주세요')).toBeTruthy();
+    expect(sheet.getByText('35,000원')).toBeTruthy();
+    expect(sheet.queryByText(/%$/)).toBeNull();
+    expect(sheet.queryByText('구매 전 필독사항')).toBeNull();
+    await fireEvent.press(sheet.getByRole('tab', { name: '후기(0)' }));
+    expect(sheet.getByText('아직 후기가 없어요')).toBeTruthy();
+  });
+
+  it('구매자 화면을 불러오지 못하면 다시 시도로 복구한다', async () => {
+    server.use(
+      detailOk(),
+      graphql.query('SellerProductBuyerPreview', () => HttpResponse.error()),
+    );
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '구매자 화면으로 보기' }));
+    const sheet = within(screen.getByTestId('buyer-preview'));
+    expect(await sheet.findByText('불러오지 못했어요')).toBeTruthy();
+    server.use(gqlOk('SellerProductBuyerPreview', BUYER));
+    await fireEvent.press(sheet.getByRole('button', { name: '다시 시도' }));
+    expect(await sheet.findByRole('tab', { name: '후기(3)' })).toBeTruthy();
+  });
+
   it('숨김 상품은 구매자 화면이 NOT_FOUND라 보이지 않는다고 안내한다', async () => {
     server.use(
       detailOk({ ...PRODUCT, isActive: false }),

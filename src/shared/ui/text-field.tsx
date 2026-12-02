@@ -5,6 +5,7 @@ import { colors, shadow } from '@/shared/config/tokens';
 import { cn } from '@/shared/lib/cn';
 
 import { Icon } from './icon';
+import { webInputStyle } from './web-input';
 
 interface FieldFrameProps {
   label?: string;
@@ -101,6 +102,7 @@ export function TextField({
             setFocused(false);
             onBlur?.(e);
           }}
+          style={webInputStyle(true)}
           className={cn(
             'flex-1 font-sans tracking-tight',
             multiline ? 'text-md' : 'text-lg',

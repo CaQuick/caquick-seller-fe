@@ -1,8 +1,11 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { launchImageLibraryAsync } from 'expo-image-picker';
+import { Platform } from 'react-native';
 
 import { mockFileSizes, mockUploads } from '@/test/mocks';
 
 import {
+  launchLibrary,
   type PickedImage,
   type Presign,
   type PresignInput,
@@ -10,20 +13,32 @@ import {
   uploadImage,
 } from './upload';
 
-/** manipulate 체인 기록: resize 인자와 saveAsync 옵션 */
-const manip = { resize: [] as unknown[], save: [] as unknown[] };
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
+
+/** manipulate 체인 기록: 호출 순서(ops), resize 인자, saveAsync 옵션 */
+const manip = { ops: [] as unknown[], resize: [] as unknown[], save: [] as unknown[] };
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
   ImageManipulator: {
     manipulate: jest.fn(() => {
-      const context: { resize: (size: unknown) => unknown; renderAsync: () => Promise<unknown> } = {
+      const context: {
+        crop: (rect: unknown) => unknown;
+        resize: (size: unknown) => unknown;
+        renderAsync: () => Promise<unknown>;
+      } = {
+        crop: (rect) => {
+          manip.ops.push({ crop: rect });
+          return context;
+        },
         resize: (size) => {
+          manip.ops.push({ resize: size });
           manip.resize.push(size);
           return context;
         },
         renderAsync: () =>
           Promise.resolve({
             saveAsync: (options: unknown) => {
+              manip.ops.push({ save: options });
               manip.save.push(options);
               return Promise.resolve({ uri: 'file:///cache/shrunk.jpg', width: 1, height: 1 });
             },
@@ -56,8 +71,28 @@ describe('targetSize', () => {
   });
 });
 
+describe('launchLibrary', () => {
+  it('선택 결과를 그대로 돌려준다', async () => {
+    const result = { canceled: true as const, assets: null };
+    jest.mocked(launchImageLibraryAsync).mockResolvedValueOnce(result);
+    await expect(launchLibrary({ mediaTypes: ['images'] })).resolves.toBe(result);
+  });
+
+  it('선택기가 실패하면(웹에서 사진으로 읽지 못한 파일 등) BAD_USER_INPUT ApiError로 바꾼다', async () => {
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockRejectedValueOnce(new Error('Unsupported file type: application/pdf'));
+    await expect(launchLibrary({ mediaTypes: ['images'] })).rejects.toMatchObject({
+      name: 'ApiError',
+      classification: 'BAD_USER_INPUT',
+      message: '사진을 열 수 없습니다. 다른 파일을 골라 주세요.',
+    });
+  });
+});
+
 describe('uploadImage', () => {
   beforeEach(() => {
+    manip.ops = [];
     manip.resize = [];
     manip.save = [];
     jest.mocked(ImageManipulator.manipulate).mockClear();
@@ -88,6 +123,24 @@ describe('uploadImage', () => {
         },
       },
     ]);
+  });
+
+  it('자를 영역을 주면 자른 뒤 그 크기 기준으로 줄이고 JPEG로 한 번만 저장한다', async () => {
+    mockFileSizes.set('file:///cache/shrunk.jpg', 10);
+    const crop = { originX: 500, originY: 0, width: 3000, height: 3000 };
+    await uploadImage('STORE_IMAGE', image(4000, 3000), presignOk(), undefined, crop);
+    expect(manip.ops).toEqual([
+      { crop },
+      { resize: { width: 1600 } },
+      { save: { format: SaveFormat.JPEG, compress: 0.85 } },
+    ]);
+  });
+
+  it('잘라서 1600 이하면 줄이지 않는다', async () => {
+    mockFileSizes.set('file:///cache/shrunk.jpg', 10);
+    const crop = { originX: 200, originY: 0, width: 800, height: 800 };
+    await uploadImage('STORE_IMAGE', image(1200, 800), presignOk(), undefined, crop);
+    expect(manip.ops).toEqual([{ crop }, { save: { format: SaveFormat.JPEG, compress: 0.85 } }]);
   });
 
   it('작은 이미지는 resize 없이 JPEG로만 다시 저장한다', async () => {
@@ -147,5 +200,71 @@ describe('uploadImage', () => {
     const presign: Presign = () => Promise.reject(new Error('presign'));
     await expect(uploadImage('PRODUCT_IMAGE', image(1, 1), presign)).rejects.toThrow('presign');
     expect(mockUploads).toEqual([]);
+  });
+
+  describe('열지 못한 사진', () => {
+    const UNREADABLE = {
+      name: 'ApiError',
+      classification: 'BAD_USER_INPUT',
+      message: '사진을 열 수 없습니다. 다른 파일을 골라 주세요.',
+    };
+    // 웹 manipulator는 디코드하지 못한 사진에서 Error가 아니라 canvas로 reject한다
+    const canvas = { tagName: 'CANVAS' };
+    const manipulateOnce = (context: object) =>
+      jest.mocked(ImageManipulator.manipulate).mockReturnValueOnce(context as never);
+    afterEach(() => jest.restoreAllMocks());
+
+    it('웹에서 디코드에 실패하면 선택기 실패와 같은 ApiError로 알리고 presign하지 않는다', async () => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      manipulateOnce({ renderAsync: jest.fn().mockRejectedValue(canvas) });
+      const presign = presignOk();
+      await expect(uploadImage('PRODUCT_IMAGE', image(800, 600), presign)).rejects.toMatchObject(
+        UNREADABLE,
+      );
+      expect(presign).not.toHaveBeenCalled();
+      expect(mockUploads).toEqual([]);
+    });
+
+    it('웹에서 자르기 체인의 저장이 실패해도 같은 ApiError다', async () => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      const context: object = {
+        crop: () => context,
+        renderAsync: () =>
+          Promise.resolve({ saveAsync: () => Promise.reject(new Error('Unable to save image')) }),
+      };
+      manipulateOnce(context);
+      const crop = { originX: 0, originY: 0, width: 600, height: 600 };
+      await expect(
+        uploadImage('STORE_IMAGE', image(800, 600), presignOk(), undefined, crop),
+      ).rejects.toMatchObject(UNREADABLE);
+    });
+
+    it.each([
+      [0, 0],
+      [0, 600],
+      [800, 0],
+    ])('웹 선택기가 %d×%d로 돌려준 사진은 축소 전에 같은 ApiError다', async (w, h) => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      const presign = presignOk();
+      await expect(uploadImage('PRODUCT_IMAGE', image(w, h), presign)).rejects.toMatchObject(
+        UNREADABLE,
+      );
+      expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
+      expect(presign).not.toHaveBeenCalled();
+    });
+
+    // 반증: 네이티브는 바꾸지 않는다 — 축소 실패는 그대로, 0×0도 축소를 시도한다
+    it('네이티브는 축소 실패를 그대로 던진다', async () => {
+      manipulateOnce({ renderAsync: jest.fn().mockRejectedValue(canvas) });
+      await expect(uploadImage('PRODUCT_IMAGE', image(800, 600), presignOk())).rejects.toBe(canvas);
+    });
+
+    it('네이티브는 0×0이어도 축소해 올린다', async () => {
+      mockFileSizes.set('file:///cache/shrunk.jpg', 10);
+      await expect(uploadImage('PRODUCT_IMAGE', image(0, 0), presignOk())).resolves.toBe(
+        'https://cdn.test/a.jpg',
+      );
+      expect(ImageManipulator.manipulate).toHaveBeenCalledTimes(1);
+    });
   });
 });

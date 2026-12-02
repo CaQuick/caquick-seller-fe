@@ -1,10 +1,9 @@
-import * as SecureStore from 'expo-secure-store';
 import { z } from 'zod';
 
 import { ApiError, messageFor, sellerAuthApi } from '@/shared/api';
 
-import { REFRESH_TOKEN_KEY } from './session';
 import { useSessionStore } from './session-store';
+import { clearRefreshToken } from './session-token';
 
 export const DEV_LOGIN_COPY = {
   title: '개발용 로그인',
@@ -46,7 +45,7 @@ export function devLoginMessage(error: unknown): string {
 export async function devLogin(accountId: string): Promise<void> {
   const res = await sellerAuthApi.devIssueToken(accountId);
   // 남은 refresh 토큰이 있으면 만료 때 다른 계정 세션으로 갱신된다
-  await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+  await clearRefreshToken();
   useSessionStore.getState().setSession({
     accessToken: res.accessToken,
     expiresInSeconds: res.expiresInSeconds,

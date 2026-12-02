@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { BackHandler, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 
 import { ApiError } from '@/shared/api';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import {
   ActionBar,
   AppHeader,
@@ -82,7 +83,7 @@ export function ManageGate<T>({
   );
 }
 
-/** 값이 바뀐 채 나가면 확인한다(헤더·하드웨어 뒤로가기·iOS 스와이프) */
+/** 값이 바뀐 채 나가면 확인한다(헤더·하드웨어 뒤로가기·iOS 스와이프·웹 새로고침) */
 export function useLeaveGuard(dirty: boolean) {
   const sheet = useRef<BottomSheetModal>(null);
   const dirtyRef = useRef(dirty);
@@ -101,6 +102,7 @@ export function useLeaveGuard(dirty: boolean) {
       return () => sub.remove();
     }, [back]),
   );
+  useBeforeUnload(dirty);
 
   const guard = (
     <>

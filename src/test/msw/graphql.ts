@@ -48,3 +48,30 @@ export function restOk<T>(path: string, body: T, status = 200) {
       : HttpResponse.json(body as Record<string, unknown>, { status }),
   );
 }
+
+/** 인증 REST 요청이 실어 보낸 것. 앱(X-Client·바디 토큰)과 웹(쿠키) 전송을 가르는 단언용 */
+export interface SentAuthRequest {
+  xClient: string | null;
+  credentials: RequestCredentials;
+  authorization: string | null;
+  body: unknown;
+}
+
+/** 요청을 sent에 모으고 respond의 응답을 돌려주는 핸들러(기본 204) */
+export function captureRest(
+  path: string,
+  respond: () => Response = () => new HttpResponse(null, { status: 204 }),
+) {
+  const sent: SentAuthRequest[] = [];
+  const handler = http.post(`${AUTH_URL}${path}`, async ({ request }) => {
+    const text = await request.text();
+    sent.push({
+      xClient: request.headers.get('x-client'),
+      credentials: request.credentials,
+      authorization: request.headers.get('authorization'),
+      body: text ? (JSON.parse(text) as unknown) : undefined,
+    });
+    return respond();
+  });
+  return { handler, sent };
+}

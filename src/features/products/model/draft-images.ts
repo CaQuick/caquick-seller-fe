@@ -1,13 +1,11 @@
-import { launchImageLibraryAsync } from 'expo-image-picker';
-
 import { presignUpload } from '@/features/uploads';
-import { type PickedImage, type UploadDeps, uploadImage } from '@/shared/lib/upload';
+import { launchLibrary, type PickedImage, type UploadDeps, uploadImage } from '@/shared/lib/upload';
 
 import { useDraftStore } from './draft-store';
 
 /** 여러 장을 고른 순서대로. 취소면 빈 배열 */
 export async function pickImages(limit: number): Promise<PickedImage[]> {
-  const result = await launchImageLibraryAsync({
+  const result = await launchLibrary({
     mediaTypes: ['images'],
     allowsMultipleSelection: limit > 1,
     selectionLimit: limit,

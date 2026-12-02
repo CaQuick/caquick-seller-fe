@@ -1,23 +1,17 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import {
-  FlatList,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '@/shared/api';
 import { colors } from '@/shared/config/tokens';
 import { cn } from '@/shared/lib/cn';
+import { useScreenWidth } from '@/shared/lib/screen-width';
 import {
   AppHeader,
   Empty,
   ErrorState,
   Icon,
+  PhoneColumn,
   RemoteImage,
   Screen,
   Segmented,
@@ -75,68 +69,72 @@ function ProductPreview({ productId, onClose }: { productId: string; onClose: ()
   const price = p && priceText(p.regularPrice, p.salePrice);
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <Screen edges={['bottom']} testID="product-preview">
-        <AppHeader
-          title="상품 미리보기"
-          onBack={null}
-          right={{ label: '닫기', onPress: onClose }}
-        />
-        {p && price ? (
-          <ScrollView contentContainerClassName="px-5 pb-10 pt-5">
-            <Photo uri={p.images[0]} label={p.name} className="aspect-square w-full rounded-xl" />
-            <Text className="mt-5 font-sans text-3xl font-semibold tracking-tight text-ink">
-              {p.name}
-            </Text>
-            {price.original ? (
-              <Text className="mt-2 font-sans text-md tracking-tight text-text2 line-through">
-                {price.original}
+      <PhoneColumn>
+        <Screen edges={['bottom']} testID="product-preview">
+          <AppHeader
+            title="상품 미리보기"
+            onBack={null}
+            right={{ label: '닫기', onPress: onClose }}
+          />
+          {p && price ? (
+            <ScrollView contentContainerClassName="px-5 pb-10 pt-5">
+              <Photo uri={p.images[0]} label={p.name} className="aspect-square w-full rounded-xl" />
+              <Text className="mt-5 font-sans text-3xl font-semibold tracking-tight text-ink">
+                {p.name}
               </Text>
-            ) : null}
-            <View className="flex-row items-baseline gap-2">
-              {p.discountRate > 0 ? (
-                <Text className="font-sans text-md font-semibold text-primary-strong">
-                  {`${p.discountRate}%`}
+              {price.original ? (
+                <Text className="mt-2 font-sans text-md tracking-tight text-text2 line-through">
+                  {price.original}
                 </Text>
               ) : null}
-              <Text className="font-sans text-lg font-bold tracking-tight text-ink">
-                {price.price}
-              </Text>
-            </View>
-            {[
-              ['상품 설명', p.description],
-              ['구매 전 필독사항', p.purchaseNotice],
-            ].map(([title, body]) =>
-              body ? (
-                <View key={title} className="mt-6">
-                  <Text
-                    accessibilityRole="header"
-                    className="mb-[11px] font-sans text-md font-semibold tracking-tight text-text3"
-                  >
-                    {title}
+              <View className="flex-row items-baseline gap-2">
+                {p.discountRate > 0 ? (
+                  <Text className="font-sans text-md font-semibold text-primary-strong">
+                    {`${p.discountRate}%`}
                   </Text>
-                  <View className="rounded-lg bg-tint2 p-3">
-                    <Text className="font-sans text-sm tracking-tight text-text3">{body}</Text>
+                ) : null}
+                <Text className="font-sans text-lg font-bold tracking-tight text-ink">
+                  {price.price}
+                </Text>
+              </View>
+              {[
+                ['상품 설명', p.description],
+                ['구매 전 필독사항', p.purchaseNotice],
+              ].map(([title, body]) =>
+                body ? (
+                  <View key={title} className="mt-6">
+                    <Text
+                      accessibilityRole="header"
+                      className="mb-[11px] font-sans text-md font-semibold tracking-tight text-text3"
+                    >
+                      {title}
+                    </Text>
+                    <View className="rounded-lg bg-tint2 p-3">
+                      <Text className="font-sans text-sm tracking-tight text-text3">{body}</Text>
+                    </View>
                   </View>
-                </View>
-              ) : null,
-            )}
-          </ScrollView>
-        ) : product.isError && isNotFound(product.error) ? (
-          <Empty icon="eyeOff" title={PREVIEW_COPY.productHidden} />
-        ) : product.isError ? (
-          <ErrorState onRetry={() => void product.refetch()} />
-        ) : (
-          <View className="px-5">
-            <SkeletonRows count={3} card />
-          </View>
-        )}
-      </Screen>
+                ) : null,
+              )}
+            </ScrollView>
+          ) : product.isError && isNotFound(product.error) ? (
+            <Empty icon="eyeOff" title={PREVIEW_COPY.productHidden} />
+          ) : product.isError ? (
+            <ErrorState onRetry={() => void product.refetch()} />
+          ) : (
+            <View className="px-5">
+              <SkeletonRows count={3} card />
+            </View>
+          )}
+        </Screen>
+      </PhoneColumn>
     </Modal>
   );
 }
 
 function PreviewBody({ storeId, logoUrl }: { storeId: string; logoUrl?: string | null }) {
-  const { width } = useWindowDimensions();
+  const width = useScreenWidth();
+  // 좌우 여백 안쪽 폭. 웹은 세로 스크롤바가 콘텐츠 폭을 줄여 화면 폭으로 나누면 칸이 넘친다
+  const [innerWidth, setInnerWidth] = useState<number | null>(null);
   const [tab, setTab] = useState(ALL_CATEGORIES);
   const [openId, setOpenId] = useState<string | null>(null);
   const detail = useQuery(previewQueryOptions(storeId));
@@ -157,10 +155,10 @@ function PreviewBody({ storeId, logoUrl }: { storeId: string; logoUrl?: string |
   }
 
   const store = detail.data.storeDetail;
-  const cardWidth = (width - 40 - 10) / 2;
+  const cardWidth = ((innerWidth ?? width - 40) - 10) / 2;
   const items = products.data?.pages.flatMap((page) => page.items.map((i) => i.product)) ?? [];
   const header = (
-    <>
+    <View testID="preview-header" onLayout={(e) => setInnerWidth(e.nativeEvent.layout.width)}>
       <View className="mt-4 rounded-lg bg-tint2 p-3">
         <Text className="text-center font-sans text-sm font-medium tracking-tight text-text3">
           {PREVIEW_COPY.banner}
@@ -198,7 +196,7 @@ function PreviewBody({ storeId, logoUrl }: { storeId: string; logoUrl?: string |
         accessibilityLabel="카테고리"
       />
       <View className="h-1.5" />
-    </>
+    </View>
   );
 
   return (

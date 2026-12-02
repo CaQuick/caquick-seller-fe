@@ -1,6 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform, type StyleProp, StyleSheet, type TextStyle } from 'react-native';
 
 import { SelectField, TextField } from './text-field';
+
+const inputStyle = (label: string) =>
+  StyleSheet.flatten(screen.getByLabelText(label).props.style as StyleProp<TextStyle>) ?? {};
 
 describe('TextField', () => {
   it('라벨이 접근성 라벨이 되고 입력이 onChangeText로 간다', async () => {
@@ -51,6 +55,25 @@ describe('TextField', () => {
     expect(screen.getByLabelText('수량')).toHaveProp('textAlign', 'right');
     expect(screen.getByLabelText('사업자번호')).toBeDisabled();
     expect(screen.getByLabelText('설명')).toBeEnabled();
+  });
+});
+
+describe('TextField 웹 보정', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  // 웹 <input>은 flex 행에서 고유 폭 아래로 줄지 않아 접미사를 상자 밖으로 민다(390폭에서 '원'이 안 보임).
+  // 포커스는 테두리 색으로 보이므로 둥근 상자 안의 사각형 기본 외곽선은 끈다
+  it('웹은 입력칸이 접미사 옆에서 줄어들고 브라우저 기본 외곽선을 끈다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await render(<TextField label="가격" suffix="원" />);
+    expect(inputStyle('가격')).toEqual({ minWidth: 0, outlineStyle: 'none' });
+  });
+
+  // 반증: 네이티브 입력 스타일은 그대로다
+  it.each(['ios', 'android'] as const)('%s 입력칸에는 웹 보정이 없다', async (os) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    await render(<TextField label="가격" suffix="원" />);
+    expect(inputStyle('가격')).toEqual({});
   });
 });
 

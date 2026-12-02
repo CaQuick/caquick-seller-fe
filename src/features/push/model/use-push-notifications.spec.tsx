@@ -240,6 +240,14 @@ describe('usePushNotifications', () => {
     expect(ensurePushToken).toHaveBeenCalledTimes(2);
   });
 
+  // 반증: 네이티브의 새 문의는 OS 푸시가 알린다 — 웹처럼 대화 목록을 구독하지 않는다
+  it('대화 목록 구독을 걸지 않는다', async () => {
+    mockSinks.length = 0;
+    await open();
+    expect(Notifications.addNotificationReceivedListener).toHaveBeenCalled();
+    expect(mockSinks).toHaveLength(0);
+  });
+
   it('등록 실패는 경고만 남긴다', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     jest.mocked(ensurePushToken).mockRejectedValueOnce(new Error('offline'));

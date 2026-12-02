@@ -1,6 +1,7 @@
 import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { HttpResponse, graphql } from 'msw';
 import type * as MockReact from 'react';
+import { Platform, StyleSheet } from 'react-native';
 import type * as MockRN from 'react-native';
 import { toast } from 'sonner-native';
 
@@ -133,6 +134,7 @@ describe('ProductOptionsScreen', () => {
   beforeEach(() => {
     jest.mocked(toast.error).mockClear();
   });
+  afterEach(() => jest.restoreAllMocks());
 
   it('즉시 저장 안내와 그룹·아이템을 그리고, 꺼진 옵션은 금액을 잠근다', async () => {
     serve();
@@ -236,6 +238,19 @@ describe('ProductOptionsScreen', () => {
       ]),
     );
     await waitFor(() => expect(screen.getByLabelText('1호 추가 금액')).toHaveDisplayValue('5,000'));
+  });
+
+  // 웹 <input>은 flex 행에서 고유 폭 아래로 줄지 않아 '원'을 상자 밖으로 민다(104px 금액 칸에서 특히).
+  // 두 입력 모두 포커스 표시가 따로 없어 기본 외곽선은 남긴다
+  it('웹은 추가 금액 입력칸(행·시트)이 원 옆에서 줄어든다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    serve();
+    await open();
+    const style = (el: { props: { style?: unknown } }) =>
+      StyleSheet.flatten(el.props.style as MockRN.StyleProp<MockRN.TextStyle>);
+    expect(style(await screen.findByLabelText('1호 추가 금액'))).toEqual({ minWidth: 0 });
+    await fireEvent.press(screen.getByRole('button', { name: '1호 수정' }));
+    expect(style(sheet('item-sheet').getByLabelText('추가 금액'))).toEqual({ minWidth: 0 });
   });
 
   it('그룹 삭제는 확인 시트를 거쳐 보낸다', async () => {

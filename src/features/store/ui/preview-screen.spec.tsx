@@ -1,7 +1,9 @@
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { graphql, HttpResponse } from 'msw';
+import { type StyleProp, StyleSheet, type ViewStyle } from 'react-native';
 
 import { type SellerStoreMyStoreQuery } from '@/graphql/generated/graphql';
+import * as screenWidth from '@/shared/lib/screen-width';
 import { gqlError, gqlOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 import { Providers } from '@/test/render';
@@ -171,6 +173,105 @@ describe('구매자 화면 미리보기', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: '닫기' }));
     await waitFor(() => expect(screen.queryByTestId('product-preview')).toBeNull());
+  });
+
+  const cardWidth = async () =>
+    StyleSheet.flatten(
+      (await screen.findByRole('button', { name: '그림일기 케이크 미리보기' })).props
+        .style as StyleProp<ViewStyle>,
+    ).width;
+  const layoutHeader = (width: number) =>
+    fireEvent(screen.getByTestId('preview-header'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width, height: 300 } },
+    });
+
+  // 웹은 창이 넓어도 폰 폭 열 안에 두 칸을 놓는다 — 창 폭(useWindowDimensions)을 쓰면 카드가 열 밖으로 넘친다.
+  // 네이티브는 잰 폭이 화면 폭 - 좌우 여백과 같아 첫 그림과 결과가 같다
+  it('상품 카드 폭은 화면 폭에서 좌우 여백과 칸 사이를 뺀 절반이다', async () => {
+    const width = jest.spyOn(screenWidth, 'useScreenWidth').mockReturnValue(430);
+    server.use(
+      gqlOk('SellerStoreMyStore', { sellerMyStore: STORE }),
+      gqlOk('SellerStorePreviewDetail', DETAIL),
+    );
+    products(() => [card('10', '그림일기 케이크', 35000)]);
+    await open();
+    expect(await cardWidth()).toBe((430 - 40 - 10) / 2);
+    await layoutHeader(430 - 40);
+    expect(await cardWidth()).toBe((430 - 40 - 10) / 2);
+    width.mockRestore();
+  });
+
+  // 웹은 세로 스크롤바(예: 15px)가 콘텐츠 폭을 줄인다 — 화면 폭으로 나누면 오른쪽 칸이 여백을 먹는다
+  it('실제 콘텐츠 폭이 화면 폭보다 좁으면 잰 폭으로 두 칸을 나눈다', async () => {
+    const width = jest.spyOn(screenWidth, 'useScreenWidth').mockReturnValue(430);
+    server.use(
+      gqlOk('SellerStoreMyStore', { sellerMyStore: STORE }),
+      gqlOk('SellerStorePreviewDetail', DETAIL),
+    );
+    products(() => [card('10', '그림일기 케이크', 35000)]);
+    await open();
+    await screen.findByText('그림일기 케이크');
+    await layoutHeader(430 - 15 - 40);
+    expect(await cardWidth()).toBe((430 - 15 - 40 - 10) / 2);
+    width.mockRestore();
+  });
+
+  const PRODUCTS_OK = gqlOk('SellerStorePreviewProducts', {
+    storeProducts: {
+      items: [card('10', '그림일기 케이크', 35000)],
+      totalCount: 1,
+      hasMore: false,
+      nextCursor: null,
+    },
+  });
+
+  it.each(['SellerStoreMyStore', 'SellerStorePreviewDetail', 'SellerStorePreviewProducts'])(
+    '%s 조회가 실패하면 다시 시도로 복구한다',
+    async (operation) => {
+      const ok = {
+        SellerStoreMyStore: gqlOk('SellerStoreMyStore', { sellerMyStore: STORE }),
+        SellerStorePreviewDetail: gqlOk('SellerStorePreviewDetail', DETAIL),
+        SellerStorePreviewProducts: PRODUCTS_OK,
+      };
+      // 먼저 넣은 핸들러가 이긴다 — 실패를 맨 앞에
+      server.use(
+        graphql.query(operation, () => HttpResponse.error()),
+        ...Object.values(ok),
+      );
+      await open();
+      const retry = await screen.findByRole('button', { name: '다시 시도' });
+      server.use(ok[operation as keyof typeof ok]);
+      await fireEvent.press(retry);
+      expect(await screen.findByText('그림일기 케이크')).toBeTruthy();
+    },
+  );
+
+  it('상품 미리보기를 불러오지 못하면 다시 시도로 복구한다', async () => {
+    server.use(
+      graphql.query('SellerStorePreviewProduct', () => HttpResponse.error()),
+      gqlOk('SellerStoreMyStore', { sellerMyStore: STORE }),
+      gqlOk('SellerStorePreviewDetail', DETAIL),
+      PRODUCTS_OK,
+    );
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: '그림일기 케이크 미리보기' }));
+    const retry = await screen.findByRole('button', { name: '다시 시도' });
+    server.use(
+      gqlOk('SellerStorePreviewProduct', {
+        productDetail: {
+          id: '10',
+          name: '그림일기 케이크',
+          description: '그림을 그려 드려요',
+          purchaseNotice: null,
+          images: [],
+          regularPrice: 35000,
+          salePrice: null,
+          discountRate: 0,
+        },
+      }),
+    );
+    await fireEvent.press(retry);
+    expect(await screen.findByText('그림을 그려 드려요')).toBeTruthy();
   });
 
   it('구매자에게 숨겨진 상품은 안내만 보여 준다', async () => {

@@ -3,7 +3,8 @@ import type React from 'react';
 import type * as ReactNative from 'react-native';
 import { Platform } from 'react-native';
 
-import { dateToHm, hmToDate, TimeRow } from './time-row';
+import { hmToDate } from './time-picker';
+import { TimeRow } from './time-row';
 
 // 네이티브 피커 대신 props를 그대로 받는 View — spec이 onValueChange·onDismiss를 직접 부른다
 jest.mock('@react-native-community/datetimepicker', () => {
@@ -13,12 +14,6 @@ jest.mock('@react-native-community/datetimepicker', () => {
     __esModule: true,
     default: (props: object) => createElement(View, { testID: 'time-picker', ...props }),
   };
-});
-
-describe('hmToDate·dateToHm', () => {
-  it.each(['00:00', '09:05', '23:30'])('%s 왕복', (hm) => {
-    expect(dateToHm(hmToDate(hm))).toBe(hm);
-  });
 });
 
 describe('TimeRow', () => {

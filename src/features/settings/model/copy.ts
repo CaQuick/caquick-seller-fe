@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 export const SETTINGS_COPY = {
   account: '계정',
   app: '앱',
@@ -8,6 +10,7 @@ export const SETTINGS_COPY = {
   version: '버전',
   build: (version: string, build: string | null) =>
     build ? `${version} (빌드 ${build})` : version,
+  webVersion: (version: string) => (version ? `웹 · ${version}` : '웹'),
   updateCheck: '업데이트 확인',
   updateDisabled: '개발 빌드에서는 확인할 수 없어요',
   updateChecking: '확인 중…',
@@ -24,8 +27,17 @@ export const SETTINGS_COPY = {
   granted: '허용',
   denied: '거부',
   openSettings: '설정 열기',
+  webPermissionDescription: '다른 탭·창을 볼 때 새 주문·새 문의 브라우저 알림',
+  turnOn: '알림 켜기',
+  webDenied: '브라우저 주소창의 사이트 설정에서 알림을 허용해 주세요',
+  webUnsupported: '이 브라우저에서는 알림을 지원하지 않아요',
   logout: '로그아웃',
   logoutTitle: '로그아웃할까요?',
-  logoutDescription: '이 기기의 로그인 정보가 삭제되고\n새 주문·문의 푸시 알림을 받지 않아요',
+  get logoutDescription() {
+    return Platform.OS === 'web'
+      ? '로그아웃하면 이 브라우저에서\n새 주문·문의 알림을 받지 않아요'
+      : '이 기기의 로그인 정보가 삭제되고\n새 주문·문의 푸시 알림을 받지 않아요';
+  },
+  logoutFailed: '로그아웃하지 못했어요. 잠시 뒤 다시 시도해 주세요',
   contact: '문의 help@caquick.kr',
 };

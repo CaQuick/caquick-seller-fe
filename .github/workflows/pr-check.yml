@@ -44,7 +44,7 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-  # 관리자 FE의 `pnpm build` 자리에 expo-doctor + expo export(Metro 번들이 두 플랫폼에서 성공하는지)
+  # 관리자 FE의 `pnpm build` 자리에 expo-doctor + expo export(Metro 번들이 iOS·Android·웹에서 성공하는지)
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 15

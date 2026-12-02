@@ -31,6 +31,7 @@ const ICONS = {
   eye: { d: EYE },
   eyeOff: { d: `${EYE}M4 4l16 16` },
   alert: { d: `${circle(12, 12, 9)}M12 8v5M12 16h.01` },
+  bell: { d: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4' },
   home: { d: 'M3 10.5 12 3l9 7.5V21H3zM10 21v-6h4v6' },
   orders: { d: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
   products: { d: 'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8' },

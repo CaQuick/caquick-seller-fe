@@ -1,12 +1,13 @@
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import * as Updates from 'expo-updates';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { useSessionStore } from '@/features/auth';
 import { mockSecureStore } from '@/test/mocks';
-import { gqlOk, restOk } from '@/test/msw/graphql';
+import { gqlOk, restError, restOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 import { Providers } from '@/test/render';
 
@@ -74,6 +75,7 @@ describe('SettingsScreen', () => {
     server.use(me('김하제'), store);
     updates();
   });
+  afterEach(() => jest.restoreAllMocks());
 
   it('계정 정보와 앱 버전을 보여 준다', async () => {
     await open();
@@ -125,6 +127,45 @@ describe('SettingsScreen', () => {
     await fireEvent.press(confirm!);
     await waitFor(() => expect(useSessionStore.getState().status).toBe('anonymous'));
     expect(mockSecureStore.has('caquick.refreshToken')).toBe(false);
+  });
+
+  it('반증: 웹에서 서버 장애로 쿠키 세션을 끝내지 못하면 세션을 남기고 실패 토스트 뒤 다시 누를 수 있다', async () => {
+    server.use(restError('/seller/logout', 503, 'down'));
+    await open();
+    const confirm = () => screen.getAllByRole('button', { name: '로그아웃' })[1]!;
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await fireEvent.press(confirm());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(SETTINGS_COPY.logoutFailed));
+    expect(useSessionStore.getState().status).toBe('authenticated');
+    expect(confirm()).toBeEnabled();
+  });
+
+  describe('버전 줄', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each<[string, object | undefined, string]>([
+      ['Android는 versionCode를 빌드 번호로', { android: { versionCode: 7 } }, '1.0.0 (빌드 7)'],
+      ['빌드 번호를 모르면 버전만', undefined, '1.0.0'],
+    ])('%s 보여 준다', async (_, platform, label) => {
+      jest.replaceProperty(Constants, 'platform', platform);
+      await open();
+      expect(await screen.findByText(label)).toBeTruthy();
+    });
+
+    it('웹은 웹과 앱 버전을 보여 주고 업데이트 확인 줄은 숨긴다', async () => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      await open();
+      expect(await screen.findByText('웹 · 1.0.0')).toBeTruthy();
+      expect(screen.queryByText(SETTINGS_COPY.updateCheck)).toBeNull();
+      expect(Updates.useUpdates).not.toHaveBeenCalled();
+    });
+
+    it('웹에서 앱 버전을 모르면 웹만 보여 준다', async () => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      jest.replaceProperty(Constants, 'expoConfig', null);
+      await open();
+      expect(await screen.findByText('웹')).toBeTruthy();
+    });
   });
 
   describe('업데이트 확인', () => {

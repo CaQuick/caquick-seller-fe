@@ -52,7 +52,10 @@ function ImagesBody({ product }: { product: Product }) {
   };
 
   const add = async () => {
-    const picked = await pickImages(MAX_IMAGES - total);
+    const picked = await pickImages(MAX_IMAGES - total).catch((e: unknown) => {
+      showToast.error(messageFor(e));
+      return [];
+    });
     await Promise.all(
       picked.map(async (image) => {
         const key = `up-${++seq}`;
@@ -172,10 +175,13 @@ function ImagesBody({ product }: { product: Product }) {
                   accessibilityLabel={`${label} 삭제`}
                   disabled={busy != null}
                   onPress={() => void remove(item.key)}
-                  hitSlop={11}
-                  className="absolute right-1.5 top-1.5 h-[22px] w-[22px] items-center justify-center rounded-badge bg-dim"
+                  // 웹은 hitSlop을 무시해 22px 버튼 둘레에 투명 패딩을 둔다. 네이티브 영역(22 + 11×2)은 그대로
+                  hitSlop={7}
+                  className="absolute right-0.5 top-0.5 p-1"
                 >
-                  <Text className="font-sans text-lg leading-[18px] text-surface">×</Text>
+                  <View className="h-[22px] w-[22px] items-center justify-center rounded-badge bg-dim">
+                    <Text className="font-sans text-lg leading-[18px] text-surface">×</Text>
+                  </View>
                 </Pressable>
               ) : null}
               {item.kind === 'image' ? (

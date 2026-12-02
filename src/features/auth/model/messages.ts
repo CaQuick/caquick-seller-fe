@@ -7,6 +7,8 @@ export const AUTH_COPY = {
   passwordRule: '영문·숫자·특수문자 포함 8~64자',
   forcedTitle: '관리자가 발급한 초기 비밀번호로 로그인했어요',
   forcedBody: '계속하려면 새 비밀번호를 설정해 주세요.',
+  logoutFailed: '로그아웃하지 못했어요. 잠시 뒤 다시 시도해 주세요',
+  accountSwitched: '다른 탭에서 다른 계정으로 로그인해 이 탭은 로그아웃되었어요',
 } as const;
 
 /** 세션을 끝내는 403 코드별 안내 */

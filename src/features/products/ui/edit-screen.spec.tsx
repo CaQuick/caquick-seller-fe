@@ -5,6 +5,7 @@ import { Text } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { type SellerProductDetailQuery } from '@/graphql/generated/graphql';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import { gqlError, gqlOk, graphqlError } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 import { createTestQueryClient, Providers } from '@/test/render';
@@ -14,6 +15,8 @@ import { ProductEditScreen } from './edit-screen';
 
 jest.mock('sonner-native', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock('@gorhom/bottom-sheet', () => jest.requireActual<object>('@gorhom/bottom-sheet/mock'));
+// 웹 새로고침 경고는 웹 구현(before-unload.web)에서 검사한다 — 여기서는 화면이 거는 조건만 본다
+jest.mock('@/shared/lib/before-unload', () => ({ useBeforeUnload: jest.fn() }));
 
 const PRODUCT: SellerProductDetailQuery['sellerProduct'] = {
   id: '7',
@@ -110,6 +113,7 @@ describe('ProductEditScreen', () => {
     expect(screen.getByText('# 눈')).toBeTruthy();
     expect(screen.getByLabelText('상품 이미지 2')).toBeTruthy();
     expect(saveButton()).toBeDisabled();
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
   });
 
   it('바꾼 필드만 부분 수정으로 보내고, 카테고리·태그는 건드리지 않는다', async () => {
@@ -199,7 +203,9 @@ describe('ProductEditScreen', () => {
     const router = open('/products');
     await router;
     await act(() => Promise.resolve(nav.push('/products/7/edit')));
-    await fireEvent.press(await screen.findByRole('button', { name: '뒤로 가기' }));
+    // 불러오기 전 틀의 뒤로 가기가 아니라 편집 화면의 뒤로 가기를 누른다
+    await screen.findByDisplayValue('그림일기 케이크');
+    await fireEvent.press(screen.getByRole('button', { name: '뒤로 가기' }));
     await waitFor(() => expect(router.getPathname()).toBe('/products'));
   });
 
@@ -209,6 +215,7 @@ describe('ProductEditScreen', () => {
     await router;
     await act(() => Promise.resolve(nav.push('/products/7/edit')));
     await fireEvent.changeText(await screen.findByLabelText('상품명'), '바뀐 이름');
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(true);
     await fireEvent.press(screen.getByRole('button', { name: '뒤로 가기' }));
     expect(screen.getByRole('header', { name: EDIT_COPY.leaveTitle })).toBeTruthy();
     expect(router.getPathname()).toBe('/products/7/edit');

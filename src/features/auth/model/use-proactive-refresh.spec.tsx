@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 import { registerSessionHooks, resetSessionHooks } from '@/shared/api';
 
@@ -31,6 +31,7 @@ describe('useProactiveRefresh', () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
     resetSessionHooks();
   });
 
@@ -64,6 +65,23 @@ describe('useProactiveRefresh', () => {
     await act(() => appState('active'));
     await act(() => jest.advanceTimersByTime(0));
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('반증: 웹은 숨은 탭으로 열렸거나 숨어도 타이머를 유지한다 — 숨은 탭의 소켓도 다시 붙으며 토큰을 쓴다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    // jest 모의의 currentState는 함수라 replaceProperty를 쓸 수 없다
+    const state = Object.getOwnPropertyDescriptor(AppState, 'currentState')!;
+    Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true });
+    jest.mocked(AppState.addEventListener).mockClear();
+    try {
+      signIn(600);
+      await renderHook(() => useProactiveRefresh());
+      expect(AppState.addEventListener).not.toHaveBeenCalled();
+      await act(() => jest.advanceTimersByTime(540_000));
+      expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(AppState, 'currentState', state);
+    }
   });
 
   it('반증: inactive(알림 센터를 내린 상태)는 포그라운드로 보고 타이머를 유지한다', async () => {

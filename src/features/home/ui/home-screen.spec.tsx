@@ -1,5 +1,5 @@
 import { type QueryClient } from '@tanstack/react-query';
-import { router as nav } from 'expo-router';
+import { router as nav, Stack } from 'expo-router';
 import { act } from '@testing-library/react-native';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { type ReactNode } from 'react';
@@ -12,6 +12,7 @@ import {
   type SellerHomeRecentOrdersQueryVariables,
 } from '@/graphql/generated/graphql';
 import { type SubscriptionSink } from '@/shared/api/ws-client';
+import { installBrowser, uninstallBrowser } from '@/test/browser';
 import { gqlError } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 import { Providers, createTestQueryClient } from '@/test/render';
@@ -94,10 +95,12 @@ const stub = (label: string) => () => <Text>{label}</Text>;
 let queryClient: QueryClient;
 
 /** RNTL 14의 render는 비동기인데 renderRouter는 결과 Promise에 헬퍼를 얹는다 — async 함수로 감싸지 않는다 */
-function open() {
+function open({ stack = false } = {}) {
   queryClient = createTestQueryClient();
   return renderRouter(
     {
+      // 앱처럼 Stack 위에 상세를 쌓으면 홈은 언마운트되지 않는다
+      ...(stack ? { _layout: () => <Stack /> } : {}),
       index: HomeScreen,
       orders: stub('주문 탭'),
       'orders/[id]': stub('주문 상세'),
@@ -137,6 +140,19 @@ describe('HomeScreen', () => {
     expect(screen.getAllByText(`${pickupLabel(ORDERS[0]!.pickupAt)} · 김다은`)).toHaveLength(3);
     expect(screen.getByRole('button', { name: /^크리스마스 레터링, .+, 제작 완료$/ })).toBeTruthy();
     expect(calls.orders[0]).toEqual({ input: { limit: 5, status: null } });
+  });
+
+  // 반증: 네이티브는 OS 푸시라 브라우저 알림 띠가 없다 — 브라우저 권한이 미정으로 보여도 그리지 않는다
+  describe('네이티브', () => {
+    afterEach(() => uninstallBrowser());
+
+    it('알림 켜기 띠를 그리지 않는다', async () => {
+      installBrowser({ permission: 'default' });
+      serve();
+      await open();
+      expect(await screen.findByText('12개')).toBeTruthy();
+      expect(screen.queryByText('새 주문·채팅 알림 켜기')).toBeNull();
+    });
   });
 
   it('매장이 비노출이면 운영 중지로 표시한다', async () => {
@@ -232,6 +248,9 @@ describe('HomeScreen', () => {
     expect(await screen.findByText('불러오지 못했어요')).toBeTruthy();
     expect(screen.getByText('네트워크 상태를 확인한 뒤 다시 시도해 주세요')).toBeTruthy();
     expect(await screen.findByText('12개')).toBeTruthy();
+    serve();
+    await fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('크리스마스 눈사람')).toBeTruthy();
   });
 
   it('주문 이벤트가 오면 대시보드·최근 주문을 다시 받고, 오래된 이벤트는 버린다', async () => {
@@ -272,7 +291,7 @@ describe('HomeScreen', () => {
 
   it('다른 화면에서 돌아오면 다시 받고, 첫 진입은 한 번만 받는다', async () => {
     serve();
-    await open();
+    await open({ stack: true });
     await screen.findByText('크리스마스 눈사람');
     await screen.findByText('12개');
     expect(calls.dashboard).toBe(1);

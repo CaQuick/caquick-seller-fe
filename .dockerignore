@@ -1,0 +1,21 @@
+node_modules
+dist
+web-build
+coverage
+artifacts
+.expo
+.git
+.github
+.husky
+docs
+terraform
+ios
+android
+*.md
+# 번들에는 운영 값만 들어가야 한다
+.env*
+!.env.production
+# 서명 자산·시크릿이 로컬에 있어도 컨텍스트로 보내지 않는다
+.secrets
+credentials.json
+google-services.json
