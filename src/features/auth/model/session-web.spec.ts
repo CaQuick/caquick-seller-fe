@@ -252,6 +252,21 @@ describe('웹 세션(쿠키)', () => {
       expect(auths).toEqual([`Bearer ${jwt('7', 'a')}`]);
     });
 
+    it('반증: 전환으로 끝난 뒤 늦게 온 401은 쿠키로 세션을 다시 열지 않는다', async () => {
+      signedInAs('7');
+      const refresh = captureRest('/seller/refresh', () => cookieSession(false, jwt('8', 'b')));
+      server.use(
+        refresh.handler,
+        http.post(GRAPHQL_URL, () => HttpResponse.json({ message: '만료' }, { status: 401 })),
+      );
+      await expect(getSessionHooks().refresh()).resolves.toBe(false);
+      await expect(gqlRequest(PingDocument)).rejects.toMatchObject({
+        classification: 'UNAUTHENTICATED',
+      });
+      expect(refresh.sent).toHaveLength(1);
+      expect(useSessionStore.getState()).toMatchObject({ status: 'anonymous', accessToken: null });
+    });
+
     it.each([
       ['JSON이 아닌 본문', 'h.@@@.s'],
       ['sub가 없는 본문', `h.${Buffer.from('{}').toString('base64url')}.s`],

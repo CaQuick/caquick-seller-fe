@@ -74,6 +74,8 @@ function switchedAccount(next: string): boolean {
 }
 
 async function refresh(): Promise<boolean> {
+  // 끝난 세션은 로그인으로만 다시 연다 — 늦게 온 401이 쿠키(다른 탭이 바꾼 계정)로 세션을 되살리지 않는다
+  if (useSessionStore.getState().status === 'anonymous') return false;
   const refreshToken = await readRefreshToken();
   // 웹은 쿠키가 있는지 JS가 알 수 없어 서버에 물어본다
   if (!refreshToken && !usesRefreshCookie()) {
