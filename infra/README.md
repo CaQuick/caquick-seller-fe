@@ -205,7 +205,7 @@ launchctl list | grep actions.runner        # 러너 3개(be·admin·seller)
 
 - `Web Image`: ubuntu-24.04-arm에서 linux/arm64로 빌드해 `ghcr.io/caquick/caquick-seller-web:<커밋 sha 40자>`로 push한다. PR에서는 빌드만 한다(Dockerfile 게이트).
 - `Web Deploy`: 러너 `macmini-seller`, Environment `production`. 배포 디렉터리(`SELLER_WEB_DEPLOY_DIR`)에 `web-compose.yml`·`web-deploy.sh`를 복사하고 `.env`(`IMAGE`·`IMAGE_TAG`·`SELLER_WEB_HOST_PORT`, 600)를 쓴 뒤 `web-deploy.sh`를 돌린다.
-  - main 끝이 아닌 커밋의 이미지는 자동 배포하지 않는다.
+  - main 끝이 아닌 커밋의 이미지는 자동 배포하지 않는다. main 끝은 실행할 때 API로 읽어, 옛 실행을 Re-run해도 옛 이미지가 다시 나가지 않는다.
   - 맥 docker CLI의 키체인 helper를 피하려고 잡 전용 `DOCKER_CONFIG`로 GHCR에 로그인한다(BE·관리자와 같은 방식).
   - pull·up뿐이라 호스트 락은 잡지 않는다.
 - **러너 공유**: `Release`와 같은 러너다. 러너는 잡을 하나씩 돌리므로 네이티브 빌드가 도는 릴리즈에서는 웹 배포가 그 뒤로 줄을 선다(네이티브 빌드 약 20분). OTA만 나가는 릴리즈는 몇 분이면 끝난다.
