@@ -2,6 +2,7 @@ import { type ConfigContext, type ExpoConfig } from 'expo/config';
 
 // Pretendard 정적 4종(OFL, assets/fonts/OFL.txt). iOS는 PostScript 이름으로 family "Pretendard"가 잡히고,
 // Android는 XML family로 weight를 묶어 양쪽 모두 fontFamily: 'Pretendard' + fontWeight로 쓴다.
+// 웹은 이 플러그인이 닿지 않아 src/shared/lib/web-fonts.web.ts가 같은 파일로 weight별 @font-face를 건다.
 const PRETENDARD = [
   { path: './assets/fonts/Pretendard-Regular.otf', weight: 400 },
   { path: './assets/fonts/Pretendard-Medium.otf', weight: 500 },
@@ -22,6 +23,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   userInterfaceStyle: 'light',
   icon: './assets/icon.png',
+  platforms: ['ios', 'android', 'web'],
   ios: {
     bundleIdentifier: 'com.caquick.seller',
     supportsTablet: false,
@@ -39,6 +41,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
     predictiveBackGestureEnabled: false,
   },
+  // SPA 한 장(public/index.html 템플릿). 정적 렌더(static)는 세션·구독 앱이라 얻는 게 없다
+  web: { output: 'single', bundler: 'metro', favicon: './assets/favicon.png', lang: 'ko' },
   updates: { url: `https://u.expo.dev/${EAS_PROJECT_ID}` },
   runtimeVersion: { policy: 'fingerprint' },
   experiments: { typedRoutes: true },

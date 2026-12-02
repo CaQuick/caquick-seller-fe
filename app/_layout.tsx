@@ -13,9 +13,11 @@ import { usePushNotifications } from '@/features/push';
 import { useOtaUpdate } from '@/features/settings';
 import { bindOnlineManager, disposeWsClient } from '@/shared/api';
 import { colors } from '@/shared/config/tokens';
+import { installWebFonts } from '@/shared/lib/web-fonts';
 import { AppToaster } from '@/shared/ui';
 
 void SplashScreen.preventAutoHideAsync();
+installWebFonts();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
