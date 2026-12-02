@@ -13,6 +13,7 @@ import { ConfirmSheet, Icon, TagChip, TextField } from '@/shared/ui';
 
 import { categoriesQueryOptions } from '../api/browse';
 import {
+  basicComplete,
   basicErrors,
   CREATE_COPY,
   MAX_NAME_LENGTH,
@@ -73,7 +74,7 @@ export function ProductNewBasicScreen() {
   useBeforeUnload(!isPristine(draft));
 
   const errors = basicErrors(draft);
-  const complete = Object.keys(errors).length === 0;
+  const complete = basicComplete(draft);
   const shown = (key: keyof typeof errors) => (showErrors ? errors[key] : undefined);
   const categoryName = (id: string | null) =>
     id == null ? null : (categories.data?.find((c) => c.id === id)?.name ?? null);

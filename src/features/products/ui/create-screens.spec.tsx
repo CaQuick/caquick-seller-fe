@@ -473,6 +473,9 @@ describe('1/3 기본 정보', () => {
 describe('2/3 옵션', () => {
   const card = (key: string) => within(screen.getByTestId(`option-group-${key}`));
 
+  // 기본 정보 없이는 2/3이 열리지 않는다(아래 '바로 열 때')
+  beforeEach(() => useDraftStore.getState().restore({ ...FILLED, optionGroups: [] }));
+
   it('옵션 없이도 미리보기로 넘어간다', async () => {
     const router = openCreate('/products/new/options');
     await router;
@@ -584,6 +587,17 @@ describe('2/3 옵션', () => {
     expect(useDraftStore.getState().draft.optionGroups).toHaveLength(1);
     await fireEvent.press(screen.getByRole('button', { name: '삭제하기' }));
     expect(useDraftStore.getState().draft.optionGroups).toEqual([]);
+  });
+
+  it('기본 단계에서 넘어왔으면 뒤로 가기는 기본 단계로 돌아가고 작성한 것은 남는다', async () => {
+    const router = openCreate();
+    await router;
+    await act(() => Promise.resolve(nav.push('/products/new/options')));
+    expect(await screen.findByLabelText('2/3 옵션 정보')).toBeTruthy();
+    await fireEvent.press(screen.getAllByRole('button', { name: '뒤로 가기' }).at(-1)!);
+    await waitFor(() => expect(router.getPathname()).toBe('/products/new/basic'));
+    expect(screen.queryByLabelText('2/3 옵션 정보')).toBeNull();
+    expect(useDraftStore.getState().draft.name).toBe(FILLED.name);
   });
 
   it('2/3에서 임시저장하면 옵션까지 저장한다', async () => {
@@ -740,12 +754,13 @@ describe('3/3 미리보기·등록', () => {
   });
 
   it('할인가가 없으면 할인율·취소선 없이 정가만 보인다', async () => {
-    useDraftStore.getState().patch({ salePrice: '', description: '' });
+    useDraftStore.getState().patch({ salePrice: '', description: '', purchaseNotice: '' });
     await openCreate('/products/new/preview');
     expect(await screen.findByText('35,000원')).toBeTruthy();
     expect(screen.queryByText('35,000')).toBeNull();
     expect(screen.queryByText('6%')).toBeNull();
     expect(screen.queryByText('상품 설명')).toBeNull();
+    expect(screen.queryByText('구매 전 필독사항')).toBeNull();
   });
 
   it('등록하기는 숨김 생성부터 노출까지 부른 뒤 상품 상세로 가고 토스트를 띄우며 초안을 지운다', async () => {
@@ -896,4 +911,49 @@ describe('웹에서 열지 못한 사진', () => {
     expect(calls).toEqual([]);
     expect(screen.getByRole('button', { name: '0호 케이크 10cm 이미지 추가' })).toBeEnabled();
   });
+});
+
+describe('2·3단계를 바로 열 때(새로고침·주소 입력·딥링크)', () => {
+  const uploading: ProductDraft = {
+    ...FILLED,
+    images: [{ ...done(1), status: 'uploading' }],
+  };
+
+  it.each<[string, string, ProductDraft]>([
+    ['/products/new/options', '빈 초안', EMPTY_DRAFT],
+    ['/products/new/preview', '빈 초안', EMPTY_DRAFT],
+    ['/products/new/preview', '이미지가 아직 올라가는 초안', uploading],
+  ])('반증: 기본 정보 없이 %s를 열면(%s) 기본 단계로 바꾼다', async (url, _, draft) => {
+    useDraftStore.getState().restore(draft);
+    const router = openCreate(url);
+    await router;
+    expect(await screen.findByLabelText('1/3 기본 정보')).toBeTruthy();
+    expect(router.getPathname()).toBe('/products/new/basic');
+    // 빈 상품을 등록할 2·3단계 화면이 남지 않는다
+    expect(screen.queryByLabelText(/^[23]\/3 /)).toBeNull();
+  });
+
+  it('반증: 아래에 기본 단계가 없으면 2/3의 뒤로 가기는 기본 단계로 바꾼다', async () => {
+    useDraftStore.getState().restore(FILLED);
+    const router = openCreate('/products/new/options');
+    await router;
+    expect(nav.canGoBack()).toBe(false);
+    await fireEvent.press(await screen.findByRole('button', { name: '뒤로 가기' }));
+    expect(await screen.findByLabelText('1/3 기본 정보')).toBeTruthy();
+    expect(router.getPathname()).toBe('/products/new/basic');
+    expect(useDraftStore.getState().draft.name).toBe(FILLED.name);
+  });
+
+  it.each(['이전 단계', '뒤로 가기'])(
+    '반증: 아래에 이전 단계가 없으면 3/3의 %s는 옵션 단계로 바꾼다',
+    async (name) => {
+      useDraftStore.getState().restore(FILLED);
+      const router = openCreate('/products/new/preview');
+      await router;
+      expect(nav.canGoBack()).toBe(false);
+      await fireEvent.press(await screen.findByRole('button', { name }));
+      expect(await screen.findByLabelText('2/3 옵션 정보')).toBeTruthy();
+      expect(router.getPathname()).toBe('/products/new/options');
+    },
+  );
 });

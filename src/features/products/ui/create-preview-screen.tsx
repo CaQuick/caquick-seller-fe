@@ -85,10 +85,12 @@ export function ProductNewPreviewScreen() {
     }
   };
 
-  // 만들다 만 상품이 있으면 되돌아가 고치지 못하게 한다 — 이어서 등록하거나 포기해야 한다
+  // 만들다 만 상품이 있으면 되돌아가 고치지 못하게 한다 — 이어서 등록하거나 포기해야 한다.
+  // 주소로 바로 열어 아래에 이전 단계가 없으면 옵션 단계로 바꾼다
   const back = useCallback(() => {
     if (useDraftStore.getState().progress.productId != null) sheet.current?.present();
-    else router.back();
+    else if (router.canGoBack()) router.back();
+    else router.replace('/products/new/options');
     return true;
   }, []);
   useFocusEffect(
