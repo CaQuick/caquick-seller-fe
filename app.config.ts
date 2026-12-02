@@ -2,7 +2,7 @@ import { type ConfigContext, type ExpoConfig } from 'expo/config';
 
 // Pretendard 정적 4종(OFL, assets/fonts/OFL.txt). iOS는 PostScript 이름으로 family "Pretendard"가 잡히고,
 // Android는 XML family로 weight를 묶어 양쪽 모두 fontFamily: 'Pretendard' + fontWeight로 쓴다.
-// 웹은 이 플러그인이 닿지 않아 src/shared/lib/web-fonts.web.ts가 같은 파일로 weight별 @font-face를 건다.
+// 웹은 이 플러그인이 닿지 않아 src/shared/lib/web-fonts.web.ts가 pretendard 패키지의 woff2로 weight별 @font-face를 건다.
 const PRETENDARD = [
   { path: './assets/fonts/Pretendard-Regular.otf', weight: 400 },
   { path: './assets/fonts/Pretendard-Medium.otf', weight: 500 },

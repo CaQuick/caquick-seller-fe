@@ -1,11 +1,12 @@
-import { fontFamily, fontWeight } from '@/shared/config/tokens';
+import bold from 'pretendard/dist/web/static/woff2/Pretendard-Bold.woff2';
+import medium from 'pretendard/dist/web/static/woff2/Pretendard-Medium.woff2';
+import regular from 'pretendard/dist/web/static/woff2/Pretendard-Regular.woff2';
+import semibold from 'pretendard/dist/web/static/woff2/Pretendard-SemiBold.woff2';
 
-import bold from '../../../assets/fonts/Pretendard-Bold.otf';
-import medium from '../../../assets/fonts/Pretendard-Medium.otf';
-import regular from '../../../assets/fonts/Pretendard-Regular.otf';
-import semibold from '../../../assets/fonts/Pretendard-SemiBold.otf';
+import { fontName, fontWeight } from '@/shared/config/tokens';
 
-// 웹 번들에서 폰트 import는 해시가 붙은 자산 URL이다(번들과 같이 오래 캐시된다)
+// 웹 번들에서 폰트 import는 해시가 붙은 자산 URL이다(번들과 같이 오래 캐시된다).
+// 네이티브가 임베드하는 OTF와 같은 전체 글리프의 woff2라 크기가 절반이다
 const FACES: readonly (readonly [string, string])[] = [
   [fontWeight.regular, regular],
   [fontWeight.medium, medium],
@@ -15,13 +16,13 @@ const FACES: readonly (readonly [string, string])[] = [
 
 /**
  * 같은 family에 weight마다 @font-face 하나 — UI는 네이티브와 같이 'Pretendard' + 숫자 fontWeight로 고른다.
- * block: 내려받는 짧은 동안 기본 세리프로 그렸다가 바뀌는 깜빡임보다 잠깐 비워 두는 편이 낫다
+ * swap: 받는 동안 글자를 비우지 않고 대체 글꼴(tokens의 웹 font-family)로 그린다
  */
 export const fontFaceCss = (faces = FACES) =>
   faces
     .map(
       ([weight, url]) =>
-        `@font-face{font-family:${JSON.stringify(fontFamily)};font-weight:${weight};font-display:block;src:url(${JSON.stringify(url)}) format("opentype")}`,
+        `@font-face{font-family:${JSON.stringify(fontName)};font-weight:${weight};font-display:swap;src:url(${JSON.stringify(url)}) format("woff2")}`,
     )
     .join('\n');
 

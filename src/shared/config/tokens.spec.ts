@@ -1,7 +1,17 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { colors, fontSize, gradient, radius, shadow, tracking } from './tokens';
+import {
+  colors,
+  fontFamily,
+  fontFamilyFor,
+  fontName,
+  fontSize,
+  gradient,
+  radius,
+  shadow,
+  tracking,
+} from './tokens';
 
 const ROOT = join(__dirname, '../../..');
 const HEX = /#[0-9a-fA-F]{3,8}\b/;
@@ -46,6 +56,34 @@ describe('디자인 토큰', () => {
     expect(tracking(16, -0.02)).toBe(-0.32);
     expect(tracking(24, 0)).toBe(0);
   });
+
+  it('웹 font-family는 Pretendard 뒤에 산세리프 시스템 글꼴을 잇고, 네이티브는 임베드한 이름 하나다', () => {
+    const web = fontFamilyFor('web').split(/,\s*/);
+    expect(web[0]).toBe(fontName);
+    expect(web.at(-1)).toBe('sans-serif');
+    expect(web).toEqual(expect.arrayContaining(['"Apple SD Gothic Neo"', '"Malgun Gothic"']));
+    for (const os of ['ios', 'android', undefined]) expect(fontFamilyFor(os)).toBe(fontName);
+    // jest는 ios 번들로 변환한다(EXPO_OS)
+    expect(fontFamily).toBe(fontName);
+  });
+
+  // NativeWind는 플랫폼마다 tailwind 설정을 따로 읽는다 — font-sans와 TS 스타일이 같은 목록이어야 웹에서 글꼴이 섞이지 않는다
+  it.each(['web', 'ios', 'android'])(
+    'tailwind font-sans는 %s에서 토큰과 같은 font-family다',
+    (os) => {
+      const prev = process.env.NATIVEWIND_OS;
+      process.env.NATIVEWIND_OS = os;
+      let sans: unknown;
+      jest.isolateModules(() => {
+        sans = jest.requireActual<{ theme: { extend: { fontFamily: { sans: unknown } } } }>(
+          '../../../tailwind.config.js',
+        ).theme.extend.fontFamily.sans;
+      });
+      if (prev === undefined) delete process.env.NATIVEWIND_OS;
+      else process.env.NATIVEWIND_OS = prev;
+      expect(sans).toEqual([fontFamilyFor(os)]);
+    },
+  );
 
   // hex는 tokens.ts 한 곳에만(D8). 검사기가 실제로 잡는지 tokens.ts 자신으로 반증한다
   it('색 hex 리터럴은 tokens.ts 밖(src·app)에 없다', () => {

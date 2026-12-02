@@ -1,4 +1,4 @@
-import { fontFamily } from '@/shared/config/tokens';
+import { fontName } from '@/shared/config/tokens';
 
 import { installWebFonts as installNative } from './web-fonts';
 import { fontFaceCss, installWebFonts } from './web-fonts.web';
@@ -20,29 +20,31 @@ describe('웹 폰트', () => {
     Reflect.deleteProperty(globalThis, 'document');
   });
 
-  it('같은 family에 weight마다 @font-face를 하나씩 만든다', () => {
+  it('같은 family에 weight마다 woff2 @font-face를 하나씩 만들고 받는 동안 대체 글꼴로 그린다', () => {
     expect(
       fontFaceCss([
-        ['400', '/assets/Pretendard-Regular.abc.otf'],
-        ['700', '/assets/Pretendard-Bold.def.otf'],
+        ['400', '/assets/Pretendard-Regular.abc.woff2'],
+        ['700', '/assets/Pretendard-Bold.def.woff2'],
       ]),
     ).toBe(
       [
-        '@font-face{font-family:"Pretendard";font-weight:400;font-display:block;src:url("/assets/Pretendard-Regular.abc.otf") format("opentype")}',
-        '@font-face{font-family:"Pretendard";font-weight:700;font-display:block;src:url("/assets/Pretendard-Bold.def.otf") format("opentype")}',
+        '@font-face{font-family:"Pretendard";font-weight:400;font-display:swap;src:url("/assets/Pretendard-Regular.abc.woff2") format("woff2")}',
+        '@font-face{font-family:"Pretendard";font-weight:700;font-display:swap;src:url("/assets/Pretendard-Bold.def.woff2") format("woff2")}',
       ].join('\n'),
     );
   });
 
-  it('기본 목록은 UI가 쓰는 네 weight(400·500·600·700)를 토큰 family로 덮는다', () => {
-    const css = fontFaceCss();
-    expect([...css.matchAll(/font-weight:(\d+)/g)].map((m) => m[1])).toEqual([
-      '400',
-      '500',
-      '600',
-      '700',
+  // jest는 woff2 import를 파일 이름으로 준다(src/test/mocks/file-name.js)
+  it('기본 목록은 UI가 쓰는 네 weight에 pretendard 패키지의 같은 굵기 woff2를 물린다', () => {
+    const faces = [
+      ...fontFaceCss().matchAll(/font-family:"(\w+)";font-weight:(\d+);.*url\("([^"]+)"\)/g),
+    ].map(([, family, weight, url]) => [family, weight, url]);
+    expect(faces).toEqual([
+      [fontName, '400', 'Pretendard-Regular.woff2'],
+      [fontName, '500', 'Pretendard-Medium.woff2'],
+      [fontName, '600', 'Pretendard-SemiBold.woff2'],
+      [fontName, '700', 'Pretendard-Bold.woff2'],
     ]);
-    expect(css.split('\n').every((rule) => rule.includes(`"${fontFamily}"`))).toBe(true);
   });
 
   it('웹은 head에 @font-face 스타일을 한 벌만 넣는다', () => {
