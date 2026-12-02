@@ -3,25 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 
 import { logout, useSellerMe } from '@/features/auth';
-import { pushPermissionQueryOptions } from '@/features/push';
-import { colors } from '@/shared/config/tokens';
-import {
-  Button,
-  ConfirmSheet,
-  Icon,
-  MenuGroup,
-  MenuRow,
-  SectionHeader,
-  StatusChip,
-  showToast,
-} from '@/shared/ui';
+import { Button, ConfirmSheet, MenuGroup, MenuRow, SectionHeader, showToast } from '@/shared/ui';
 
 import { settingsStoreQueryOptions } from '../api/store-name';
 import { SETTINGS_COPY as C } from '../model/copy';
 import { useUpdateCheck } from '../model/use-update-check';
+import { PermissionRow } from './permission-row';
 
 const VERSION = C.build(
   Constants.expoConfig?.version ?? '',
@@ -30,46 +20,10 @@ const VERSION = C.build(
     null,
 );
 
-/** 알림 권한 행: OS 권한을 읽기만 하고, 누르면 시스템 설정으로 보낸다 */
-function PermissionRow({ granted }: { granted: boolean | undefined }) {
-  const state = granted === undefined ? undefined : granted ? C.granted : C.denied;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[C.permission, state, granted === false && C.openSettings]
-        .filter(Boolean)
-        .join(', ')}
-      onPress={() => void Linking.openSettings()}
-      className="min-h-14 flex-row items-center gap-3 px-4 py-2.5"
-    >
-      <View className="flex-1">
-        <Text className="font-sans text-md font-medium tracking-tight text-text">
-          {C.permission}
-        </Text>
-        <Text className="mt-0.5 font-sans text-xs tracking-tight text-muted">
-          {C.permissionDescription}
-        </Text>
-      </View>
-      {state ? (
-        <View className="flex-row items-center gap-2">
-          <StatusChip tone={granted ? 'mint' : 'red'} label={state} />
-          {granted ? null : (
-            <Text className="font-sans text-base font-medium tracking-tight text-primary-strong">
-              {C.openSettings}
-            </Text>
-          )}
-        </View>
-      ) : null}
-      <Icon name="chevronRight" size={16} color={colors.chevron} strokeWidth={2.5} />
-    </Pressable>
-  );
-}
-
 /** 설정: 계정(읽기 전용 + 비밀번호 변경)·앱(버전·업데이트·알림 권한)·로그아웃 */
 export function SettingsScreen() {
   const me = useSellerMe();
   const store = useQuery(settingsStoreQueryOptions());
-  const permission = useQuery(pushPermissionQueryOptions());
   const update = useUpdateCheck();
   const logoutSheet = useRef<BottomSheetModal>(null);
   const [leaving, setLeaving] = useState(false);
@@ -102,7 +56,7 @@ export function SettingsScreen() {
       <MenuGroup>
         <MenuRow title={C.version} aux={VERSION} />
         <MenuRow title={C.updateCheck} description={update.description} onPress={update.onPress} />
-        <PermissionRow granted={permission.data} />
+        <PermissionRow />
       </MenuGroup>
       <Button
         title={C.logout}

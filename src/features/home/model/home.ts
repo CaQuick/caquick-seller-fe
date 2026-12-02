@@ -19,6 +19,8 @@ export const HOME_COPY = {
   noFilteredOrders: '해당 상태의 주문이 없어요',
   addProduct: '상품 등록',
   untitledItem: '상품 정보 없음',
+  notificationBand: '새 주문·채팅 알림 켜기',
+  notificationBandHint: '창이 뒤에 있어도 브라우저 알림으로 알려 드려요',
 } as const;
 
 /** 최근 주문 필터(D29) — null은 전체 */
