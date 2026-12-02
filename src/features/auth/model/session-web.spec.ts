@@ -6,10 +6,11 @@ import { toast } from 'sonner-native';
 
 import { ApiError, getSessionHooks, gqlRequest, resetSessionHooks } from '@/shared/api';
 import { PingDocument } from '@/shared/api/ping';
-import { AUTH_URL } from '@/shared/config/env';
+import { AUTH_URL, GRAPHQL_URL } from '@/shared/config/env';
 import { captureRest, gqlError, restError } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 
+import { AUTH_COPY } from './messages';
 import { bootstrap, changePassword, installSessionHooks, login, logout } from './session';
 import { useSessionStore } from './session-store';
 
@@ -216,6 +217,61 @@ describe('웹 세션(쿠키)', () => {
         expect(useSessionStore.getState().status).toBe('anonymous');
       },
     );
+  });
+
+  describe('다른 탭의 계정 전환', () => {
+    /** BE 액세스 토큰처럼 `sub`에 계정 id를 담은 JWT 모양 */
+    const jwt = (sub: string, nonce: string) =>
+      `h.${Buffer.from(JSON.stringify({ sub, typ: 'seller' })).toString('base64url')}.${nonce}`;
+    const signedInAs = (sub: string) =>
+      useSessionStore
+        .getState()
+        .setSession({ accessToken: jwt(sub, 'a'), mustChangePassword: false });
+
+    it('다른 탭이 다른 계정으로 로그인해 쿠키가 바뀌었으면 새 토큰을 받지 않고 이 탭 세션을 끝낸다', async () => {
+      signedInAs('7');
+      server.use(captureRest('/seller/refresh', () => cookieSession(false, jwt('8', 'b'))).handler);
+      await expect(getSessionHooks().refresh()).resolves.toBe(false);
+      expect(useSessionStore.getState()).toMatchObject({ status: 'anonymous', accessToken: null });
+      expect(toast.error).toHaveBeenCalledWith(AUTH_COPY.accountSwitched);
+    });
+
+    it('반증: 요청이 401로 갱신하다 계정이 바뀐 걸 알면 새 계정 토큰으로 다시 보내지 않는다', async () => {
+      signedInAs('7');
+      const auths: (string | null)[] = [];
+      server.use(
+        captureRest('/seller/refresh', () => cookieSession(false, jwt('8', 'b'))).handler,
+        http.post(GRAPHQL_URL, ({ request }) => {
+          auths.push(request.headers.get('authorization'));
+          return HttpResponse.json({ message: '만료' }, { status: 401 });
+        }),
+      );
+      await expect(gqlRequest(PingDocument)).rejects.toMatchObject({
+        classification: 'UNAUTHENTICATED',
+      });
+      expect(auths).toEqual([`Bearer ${jwt('7', 'a')}`]);
+    });
+
+    it.each([
+      ['JSON이 아닌 본문', 'h.@@@.s'],
+      ['sub가 없는 본문', `h.${Buffer.from('{}').toString('base64url')}.s`],
+    ])('지금 토큰의 계정을 읽지 못하면(%s) 전환으로 보지 않는다', async (_, accessToken) => {
+      useSessionStore.getState().setSession({ accessToken, mustChangePassword: false });
+      server.use(captureRest('/seller/refresh', () => cookieSession(false, jwt('8', 'b'))).handler);
+      await expect(getSessionHooks().refresh()).resolves.toBe(true);
+      expect(useSessionStore.getState().accessToken).toBe(jwt('8', 'b'));
+    });
+
+    it('같은 계정으로 다시 로그인했으면 새 토큰으로 이어 쓴다', async () => {
+      signedInAs('7');
+      server.use(captureRest('/seller/refresh', () => cookieSession(false, jwt('7', 'b'))).handler);
+      await expect(getSessionHooks().refresh()).resolves.toBe(true);
+      expect(useSessionStore.getState()).toMatchObject({
+        status: 'authenticated',
+        accessToken: jwt('7', 'b'),
+      });
+      expect(toast.error).not.toHaveBeenCalled();
+    });
   });
 
   /**

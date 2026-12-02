@@ -13,7 +13,7 @@ import {
 } from '@/shared/api';
 import { showToast } from '@/shared/ui';
 
-import { SESSION_ENDED } from './messages';
+import { AUTH_COPY, SESSION_ENDED } from './messages';
 import { useSessionStore } from './session-store';
 import {
   clearRefreshToken,
@@ -51,6 +51,28 @@ function noticeFor(error: unknown): string | undefined {
   return error.code === 'PASSWORD_CHANGE_REQUIRED' ? undefined : SESSION_ENDED[error.code];
 }
 
+/** 액세스 토큰(JWT)의 계정 id(`sub`). 읽지 못하면 null */
+function accountOf(token: string | null): string | null {
+  const payload = token?.split('.')[1];
+  if (!payload) return null;
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const { sub } = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))) as {
+      sub?: unknown;
+    };
+    return typeof sub === 'string' ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 웹 탭들은 refresh 쿠키를 나눠 쓴다 — 다른 탭이 다른 계정으로 로그인하면 이 탭의 refresh가 그 계정 토큰을 받는다 */
+function switchedAccount(next: string): boolean {
+  const prev = accountOf(useSessionStore.getState().accessToken);
+  const now = accountOf(next);
+  return prev !== null && now !== null && prev !== now;
+}
+
 async function refresh(): Promise<boolean> {
   const refreshToken = await readRefreshToken();
   // 웹은 쿠키가 있는지 JS가 알 수 없어 서버에 물어본다
@@ -59,7 +81,13 @@ async function refresh(): Promise<boolean> {
     return false;
   }
   try {
-    await persist(await withRefreshLock(() => sellerAuthApi.refresh(refreshToken)));
+    const res = await withRefreshLock(() => sellerAuthApi.refresh(refreshToken));
+    // 옛 계정의 소켓·캐시 위에 새 계정 토큰을 얹지 않는다 — 이 탭 세션을 끝내 루트가 정리하게 한다
+    if (switchedAccount(res.accessToken)) {
+      await endSession(AUTH_COPY.accountSwitched);
+      return false;
+    }
+    await persist(res);
     return true;
   } catch (e) {
     // 네트워크·서버 장애는 세션이 끝난 게 아니다 — 토큰을 남겨 다시 시도한다
