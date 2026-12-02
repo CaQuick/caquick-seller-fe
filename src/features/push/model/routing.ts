@@ -32,7 +32,11 @@ export function staleKeysFor(target: PushTarget): QueryKey[] {
     : [chatsKeys.conversations(), chatsKeys.messages(target.conversationId), homeKeys.all];
 }
 
+/** 그 대화방을 보고 있는지. 방이 메시지를 바로 보여 주고 읽음 처리한다 */
+export const isInConversation = (conversationId: string, pathname: string) =>
+  pathname === `/chats/${conversationId}`;
+
 /** 포그라운드 문의 토스트를 띄울지. 채팅 탭(목록 구독이 알림)과 그 대화방에 있을 때를 뺀다 */
 export function shouldToastMessage(conversationId: string, pathname: string): boolean {
-  return pathname !== '/chats' && pathname !== `/chats/${conversationId}`;
+  return pathname !== '/chats' && !isInConversation(conversationId, pathname);
 }
