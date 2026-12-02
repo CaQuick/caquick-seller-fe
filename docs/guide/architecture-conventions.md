@@ -38,12 +38,12 @@ src/
     ui/                    화면 조립 컴포넌트와 부품
     index.ts               밖에 내놓는 것만
   shared/
-    api/                   config·errors·graphql-client·rest-client·session·ws-client
+    api/                   errors·graphql-client·headers(X-Client·usesRefreshCookie)·online·ping·rest-client·session·ws-client
     ui/                    Button·TextField·Sheet·Screen·PhoneColumn·TimeRow·toast·webInputStyle 같은 공용 부품
     lib/                   kst·format·josa·zod-locale·upload·upload-file·screen-width·web-fonts·before-unload·browser-notification·cn
     config/                env.ts(EXPO_PUBLIC_*)·tokens.ts(색·간격·반경·자간)
   graphql/generated/       codegen 산출물(커밋)
-  test/                    setup·mocks·msw·render·factories·browser(DOM 흉내)
+  test/                    setup·mocks·msw·render·browser(DOM 흉내)
 public/                    웹 문서 템플릿 index.html(noindex)·robots.txt
 infra/                     맥미니 릴리즈 안내·웹 이미지 nginx 설정·compose·배포 스크립트
 ```
@@ -104,8 +104,9 @@ infra/                     맥미니 릴리즈 안내·웹 이미지 nginx 설�
   - `/auth` REST에만 `credentials: 'include'`를 붙이고, refresh·logout은 바디 없이 보냅니다. GraphQL·WebSocket은 앱과 같이 Bearer access token입니다.
   - refresh 토큰 보관소는 플랫폼 파일입니다: 앱 `session-token.ts`(SecureStore), 웹 `session-token.web.ts`(no-op, 읽으면 `null`). `session.ts`는 이 모듈만 씁니다.
   - 웹 refresh·로그아웃은 `withRefreshLock`이 Web Locks(`caquick.refresh`) 안에서 탭 사이에 하나씩 보냅니다. 탭들이 쿠키 하나를 회전시켜, 겹치면 늦은 탭이 폐기된 쿠키로 401을 받기 때문입니다. Web Locks가 없는 브라우저는 그대로 보냅니다(D89).
+  - 탭들은 refresh 쿠키를 나눠 씁니다. refresh로 받은 액세스 토큰의 계정(`sub`)이 지금 세션과 다르면(다른 탭이 다른 계정으로 로그인) 새 토큰을 받지 않고 이 탭 세션을 끝냅니다. 루트가 구독 소켓·쿼리 캐시를 비우고 로그인 화면으로 보내며 안내 토스트를 띄웁니다. 계정을 읽지 못하면 그대로 이어 씁니다(D89).
 - **세션 부팅**(`features/auth/model/session.ts`): 보관소 읽기 → 없으면 anonymous(웹은 쿠키 유무를 알 수 없어 건너뜀) → `refreshOnce()` → 실패면 보관소 삭제 + anonymous. 네트워크·서버 장애면 토큰을 남기고 'offline'(다시 시도)으로 끝냅니다. iOS는 재설치 뒤에도 키체인이 남아 있어 실패 즉시 지웁니다. `mustChangePassword`는 refresh 응답으로 분기합니다(`sellerMe`는 RolesGuard에 막힙니다).
-- **401·`UNAUTHENTICATED`**면 refresh 1회(동시 요청은 하나의 promise를 공유) 후 재시도하고, 실패면 로컬 세션을 지웁니다.
+- **401·`UNAUTHENTICATED`**면 refresh 1회(동시 요청은 하나의 promise를 공유) 후 재시도하고, 실패면 로컬 세션을 지웁니다. 이미 끝난(anonymous) 세션에서는 refresh하지 않습니다. 끝난 뒤 늦게 온 401이 다른 탭이 바꾼 쿠키로 세션을 되살리지 않게, 다시 열려면 로그인합니다(D89).
 - **선제 갱신**(`useProactiveRefresh`)은 만료 60초 전에 refresh합니다. 앱은 포그라운드에서만 타이머를 두고, 웹은 탭이 숨어도 둡니다(react-native-web은 숨은 탭을 background로 알리지만 브라우저는 타이머를 멈추지 않습니다).
 - **403은 코드로 분기**합니다(`session.ts`의 `onForbidden(code)` 훅, 응답당 1회).
   - `PASSWORD_CHANGE_REQUIRED`: 비밀번호 변경 화면으로.
@@ -150,11 +151,12 @@ infra/                     맥미니 릴리즈 안내·웹 이미지 nginx 설�
   - 입력·버튼·상태 칩 `radius.sm`(8), 세그먼트·검색바·필터 칩 `radius.md`(10), 카드·옵션 그룹 `radius.xl`(16), FAB `radius['2xl']`(20), 바텀시트 상단 `radius.sheet`(28).
   - `radius.full`은 아바타·점 배지처럼 원이 맞는 곳에만 씁니다.
 - **자간**(D44): Pretendard 본문 기본 `letterSpacing.tight`(-0.01em), 제목은 `-0.02em`까지. RN `letterSpacing`은 px라 `tracking(size, em)`으로 변환합니다.
-- **Pretendard** 정적 4종(400·500·600·700)을 `expo-font` 플러그인으로 빌드에 임베드합니다. 세 플랫폼 모두 `fontFamily: 'Pretendard'` + `fontWeight`로 씁니다.
+- **Pretendard** 정적 4종(400·500·600·700)을 네이티브는 `expo-font` 플러그인으로 빌드에 임베드합니다. 세 플랫폼 모두 family `Pretendard` + `fontWeight`로 고릅니다.
   - 웹은 플러그인이 닿지 않아 `web-fonts.web.ts`가 `pretendard` 패키지의 woff2 4종을 웹 자산으로 받아 weight별 `@font-face`(`font-display: swap`)를 head에 한 벌 넣습니다(D99).
   - 웹 font-family는 `Pretendard` 뒤에 시스템 산세리프 목록을 둡니다. `tokens.fontFamily`와 tailwind `font-sans`가 같은 `fontFamilyFor(os)`를 씁니다.
 - **폰 폭 열**(D85): 웹은 루트의 `PhoneColumn`이 가운데 최대 430px(`PHONE_MAX_WIDTH`) 열을 두고 화면·시트 포털·토스터를 그 안에 담습니다. 네이티브의 `PhoneColumn`은 children을 그대로 그립니다.
   - RN `Modal`은 body로 포털되므로 모달 내용도 `PhoneColumn`으로 감쌉니다.
+    - 딤을 창 전체에 깔아야 하는 시트형 모달은 시트만 `PHONE_MAX_WIDTH` 열로 좁힙니다(예 `time-picker.web.tsx`).
   - 화면 폭으로 계산할 때는 `useWindowDimensions` 대신 `useScreenWidth()`(웹은 `min(창 폭, 430)`)를 씁니다.
 - **웹 입력칸**(D100): 행 안의 flex 입력에는 `webInputStyle()`을 붙입니다. 웹에서만 `minWidth: 0`을 줘 옆 요소(접미사·버튼)를 밀어내지 않게 하고, 네이티브에는 아무것도 더하지 않습니다. 테두리 색으로 포커스를 보이는 입력만 `webInputStyle(true)`로 기본 외곽선을 끕니다.
 - **접근성 기본**: 터치 타깃 44pt(`size.touchTarget`), 아이콘 버튼에는 `accessibilityLabel`. 안전 영역은 `useSafeAreaInsets`.
@@ -166,9 +168,15 @@ infra/                     맥미니 릴리즈 안내·웹 이미지 nginx 설�
   - 시간 선택: `time-picker.web.tsx`가 아래 시트 안 `<input type="time">`으로 고릅니다. step은 분 단위 × 60이고, 브라우저가 step을 강제하지 않아 완료 때 분 단위로 내립니다.
   - 토스트: `toast.web.tsx`가 원본 `sonner`로 같은 공개 API(`showToast`·`AppToaster`)를 냅니다. 바닥 거리는 두 구현이 `toast-offset.ts`를 같이 씁니다.
   - 설정 열기: react-native-web에 `Linking.openSettings`가 없어 웹은 브라우저 사이트 설정 안내 문구를 보입니다.
-  - 작성 중 이탈: `useBeforeUnload(enabled)`(웹 `beforeunload`, 네이티브 no-op)를 상품 등록 기본·미리보기, 상품 수정, 비밀번호 변경에 겁니다. 리스너는 화면마다 따로 등록합니다.
+  - 작성 중 이탈: `useBeforeUnload(enabled)`(웹 `beforeunload`, 네이티브 no-op)를 나가면 잃는 것이 있을 때 겁니다. 리스너는 화면마다 따로 등록합니다.
+    - 상품 등록 기본(초안에 입력이 있을 때)·미리보기(만들다 만 상품이 있을 때)
+    - 상품 관리의 정보 수정·커스텀 문구 템플릿: `useLeaveGuard`(저장하지 않은 변경이 있을 때)
+    - 비밀번호 변경(입력이 있을 때)
   - OTA: 웹은 시작 때 업데이트 확인을 건너뛰고, 설정의 업데이트 줄을 숨기고, 버전 줄을 '웹 · 1.0.0' 형태로 씁니다.
   - 원격 이미지: `RemoteImage`는 웹에서 `draggable={false}`를 넘깁니다. 기본 드래그가 시작되면 포인터가 취소돼 사진 정렬이 끊깁니다.
+  - 상품 상세 갤러리(`DetailGallery`): react-native-web에는 momentum 이벤트가 없어 웹은 `onScroll`의 스크롤 위치로 현재 장을 계산합니다. 썸네일로 넘길 때는 애니메이션 없이 바로 넘깁니다(애니메이션 시작 때 온 이벤트가 이전 장을 가리켜 표시가 되돌아갑니다).
+  - 채팅방 휠: inverted 목록의 휠 방향은 react-native-web의 `VirtualizedList`가 이미 되돌립니다. 이 레포 코드에서 다시 뒤집지 않고(두 번 뒤집힙니다), react-native-web을 올리다 이 보정이 빠지면 `chat-room-web-wheel.spec.ts`가 걸립니다.
+  - 상품 등록 2·3단계를 기본 정보 없이 열면(새로고침·주소 입력·딥링크) `CreateFrame`이 기본 단계로 `Redirect`합니다. 빈 상품을 등록하지 않게 합니다.
 
 ## 7. 테스트
 
