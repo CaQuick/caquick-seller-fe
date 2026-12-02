@@ -56,6 +56,22 @@ describe('useBeforeUnload', () => {
     expect(listeners.size).toBe(0);
   });
 
+  // 반증: 리스너를 화면끼리 공유하면 브라우저가 한 벌로 합쳐, 미리보기가 거두는 순간 기본 화면 경고도 사라진다
+  it('웹: 두 화면이 함께 켜 두면 한쪽이 거둬도 다른 쪽 경고는 남는다', async () => {
+    const { listeners, unload } = fakeWindow();
+    const basic = await renderHook(() => useBeforeUnload(true));
+    const preview = await renderHook(({ on }: { on: boolean }) => useBeforeUnload(on), {
+      initialProps: { on: true },
+    });
+    expect(listeners.size).toBe(2);
+
+    await preview.rerender({ on: false });
+    expect(unload()).toBe(true);
+
+    await basic.unmount();
+    expect(unload()).toBe(false);
+  });
+
   // 반증: 네이티브는 window에 닿지 않는다(화면 안 이탈은 확인 시트가 맡는다)
   it('네이티브는 아무것도 하지 않는다', async () => {
     const { win } = fakeWindow();
