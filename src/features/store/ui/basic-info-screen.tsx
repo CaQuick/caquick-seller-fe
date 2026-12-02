@@ -79,10 +79,11 @@ function BasicInfoForm({ initial }: { initial: BasicInfoValues }) {
   });
 
   const changeLogo = async () => {
-    const image = await pickLogo();
-    if (!image) return;
-    setUploading(true);
     try {
+      // 웹은 고른 직후 자르기에서 실패할 수 있다(브라우저가 못 여는 HEIC 등)
+      const image = await pickLogo();
+      if (!image) return;
+      setUploading(true);
       form.setValue('profileImageUrl', await uploadLogo(image), { shouldDirty: true });
     } catch (e) {
       showToast.error(storeErrorMessage(e));

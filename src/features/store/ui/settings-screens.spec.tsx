@@ -1,3 +1,4 @@
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useQuery } from '@tanstack/react-query';
 import { Slot } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
@@ -301,6 +302,55 @@ describe('기본 정보', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('BAD_USER_INPUT이 아닌 저장 오류는 토스트로 알린다', async () => {
+    server.use(
+      myStore(),
+      fail('SellerStoreUpdateBasicInfo', 'STORE_NOT_FOUND', 'store not found', 'NOT_FOUND'),
+    );
+    regionData();
+    await open('/store/basic-info');
+    await fireEvent.changeText(await screen.findByLabelText('전화번호'), '010-0000-0000');
+    await fireEvent.press(saveButton());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('매장 정보를 찾을 수 없습니다.'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('매장 정보를 못 받으면 다시 시도로 다시 불러온다', async () => {
+    let calls = 0;
+    server.use(
+      graphql.query('SellerStoreMyStore', () =>
+        ++calls === 1
+          ? HttpResponse.json({
+              data: null,
+              errors: [
+                graphqlError({
+                  message: 'boom',
+                  code: 'INTERNAL_ERROR',
+                  classification: 'INTERNAL_SERVER_ERROR',
+                  statusCode: 500,
+                }),
+              ],
+            })
+          : HttpResponse.json({ data: { sellerMyStore: STORE } }),
+      ),
+    );
+    regionData();
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByDisplayValue('해즈 케이크')).toBeTruthy();
+    expect(calls).toBe(2);
+  });
+
+  it('주소를 누르면 지역 시트를 연다', async () => {
+    const present = jest.spyOn(BottomSheetModal.prototype, 'present');
+    server.use(myStore());
+    regionData();
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '주소' }));
+    expect(present).toHaveBeenCalledTimes(1);
+    present.mockRestore();
+  });
+
   it('광역 → 시군구로 지역을 고르면 주소 단위를 바꾸고 이전 동을 비운다', async () => {
     server.use(myStore());
     regionData();
@@ -407,6 +457,35 @@ describe('기본 정보', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('파일이 너무 큽니다.'));
     expect(screen.queryByLabelText('매장 로고')).toBeNull();
     expect(saveButton()).toBeDisabled();
+  });
+
+  it('로고 선택을 취소하면 아무것도 올리지 않는다', async () => {
+    jest
+      .mocked(launchImageLibraryAsync)
+      .mockResolvedValueOnce({ canceled: true, assets: null } as never);
+    server.use(myStore());
+    regionData();
+    const presign = record('SellerStoreCreateUploadUrl', () => ({}));
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '로고 변경' }));
+    await waitFor(() => expect(launchImageLibraryAsync).toHaveBeenCalledTimes(1));
+    expect(presign).toEqual([]);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '로고 변경' })).toBeEnabled();
+  });
+
+  it('고른 사진을 열지 못하면 토스트로 알리고 올리지 않는다', async () => {
+    jest.mocked(launchImageLibraryAsync).mockRejectedValueOnce(new Error('decode'));
+    server.use(myStore());
+    regionData();
+    const presign = record('SellerStoreCreateUploadUrl', () => ({}));
+    await open('/store/basic-info');
+    await fireEvent.press(await screen.findByRole('button', { name: '로고 변경' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('알 수 없는 오류가 발생했습니다.'),
+    );
+    expect(presign).toEqual([]);
+    expect(screen.getByRole('button', { name: '로고 변경' })).toBeEnabled();
   });
 });
 
