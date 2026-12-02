@@ -7,12 +7,13 @@ import { HttpResponse, http } from 'msw';
 import { resetSessionHooks } from '@/shared/api';
 import { AUTH_URL } from '@/shared/config/env';
 import { mockSecureStore } from '@/test/mocks';
-import { gqlOk, restOk } from '@/test/msw/graphql';
+import { gqlOk, restError, restOk } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 import { createTestQueryClient, renderWithProviders } from '@/test/render';
 
 import { authKeys } from '../api/queryKeys';
 import { AUTH_COPY } from '../model/messages';
+import * as sessionModel from '../model/session';
 import { useSessionStore } from '../model/session-store';
 import { BootSplash } from './boot-splash';
 
@@ -53,7 +54,10 @@ describe('BootSplash', () => {
       mustChangePassword: false,
     }),
   );
-  afterEach(() => resetSessionHooks());
+  afterEach(() => {
+    resetSessionHooks();
+    jest.restoreAllMocks();
+  });
 
   it('네이티브 스플래시를 내리고, 저장된 세션이 없으면 걷힌다', async () => {
     await open();
@@ -88,16 +92,49 @@ describe('BootSplash', () => {
   });
 
   it('세션 복원이 예상 밖 예외로 끝나도 스플래시에 멈추지 않고 다시 시도를 띄운다', async () => {
-    // 키체인 오류처럼 요청 계층 밖에서 던지는 경우
-    mockSecureStore.set('caquick.refreshToken', 'rt');
-    jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('keychain'));
+    jest.spyOn(sessionModel, 'bootstrap').mockRejectedValueOnce(new Error('unexpected'));
     await open();
     expect(await screen.findByText(AUTH_COPY.offline)).toBeTruthy();
 
+    mockSecureStore.set('caquick.refreshToken', 'rt');
     server.use(restOk('/seller/refresh', session), gqlOk('SellerAuthMe', { sellerMe: me }));
     await fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
     await waitFor(() => expect(splash()).toBeNull());
     expect(useSessionStore.getState().status).toBe('authenticated');
+  });
+
+  describe('저장소가 계속 던지면 로그인 화면으로 간다', () => {
+    const read = jest.mocked(SecureStore.getItemAsync);
+    const remove = jest.mocked(SecureStore.deleteItemAsync);
+    const original = {
+      read: read.getMockImplementation()!,
+      remove: remove.getMockImplementation()!,
+    };
+    const broken = () => Promise.reject(new Error('keystore'));
+    afterEach(() => {
+      read.mockImplementation(original.read);
+      remove.mockImplementation(original.remove);
+    });
+
+    /** anonymous면 세션 가드가 로그인 화면으로 보낸다 — 다시 시도에 머물면 안 된다 */
+    async function expectLoginScreen() {
+      await open();
+      await waitFor(() => expect(splash()).toBeNull());
+      expect(useSessionStore.getState().status).toBe('anonymous');
+      expect(screen.queryByText(AUTH_COPY.offline)).toBeNull();
+    }
+
+    it('읽기가 던지면 토큰이 없는 것으로 본다', async () => {
+      read.mockImplementation(broken);
+      await expectLoginScreen();
+    });
+
+    it('남은 토큰을 서버가 거절하고 삭제가 던져도 세션을 끝낸다', async () => {
+      mockSecureStore.set('caquick.refreshToken', 'stale');
+      remove.mockImplementation(broken);
+      server.use(restError('/seller/refresh', 401, 'x', 'INVALID_REFRESH_TOKEN'));
+      await expectLoginScreen();
+    });
   });
 
   describe('로딩 점', () => {

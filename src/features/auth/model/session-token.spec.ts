@@ -24,6 +24,14 @@ describe('refresh 토큰 보관소', () => {
     expect(mockSecureStore.has(native.REFRESH_TOKEN_KEY)).toBe(false);
   });
 
+  it('반증: 앱 키스토어가 던지면 읽기는 토큰 없음, 삭제는 조용히 끝난다', async () => {
+    mockSecureStore.set(native.REFRESH_TOKEN_KEY, 'r1');
+    jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('keystore'));
+    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keystore'));
+    await expect(native.readRefreshToken()).resolves.toBeNull();
+    await expect(native.clearRefreshToken()).resolves.toBeUndefined();
+  });
+
   it('웹은 저장하지 않고 읽으면 늘 null이다(쿠키는 JS가 볼 수 없다)', async () => {
     mockSecureStore.set(native.REFRESH_TOKEN_KEY, 'left');
     await web.saveRefreshToken('r1');
