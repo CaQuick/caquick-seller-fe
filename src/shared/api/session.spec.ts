@@ -5,6 +5,7 @@ describe('session hooks', () => {
 
   it('등록 전에는 토큰이 없고 refresh는 실패, onForbidden은 아무것도 하지 않는다', async () => {
     expect(getSessionHooks().getAccessToken()).toBeNull();
+    expect(getSessionHooks().getAccessTokenExpiresAt()).toBeNull();
     await expect(refreshOnce()).resolves.toBe(false);
     expect(() => getSessionHooks().onForbidden('ACCOUNT_NOT_ACTIVE')).not.toThrow();
   });

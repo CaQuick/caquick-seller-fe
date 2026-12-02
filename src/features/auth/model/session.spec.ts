@@ -69,6 +69,16 @@ describe('session', () => {
     expect(getSessionHooks().getAccessToken()).toBe('at');
   });
 
+  it('getAccessTokenExpiresAt은 스토어의 만료 시각을 돌려준다(모르면 null)', () => {
+    expect(getSessionHooks().getAccessTokenExpiresAt()).toBeNull();
+    jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    useSessionStore
+      .getState()
+      .setSession({ accessToken: 'at', mustChangePassword: false, expiresInSeconds: 900 });
+    expect(getSessionHooks().getAccessTokenExpiresAt()).toBe(901_000);
+    jest.mocked(Date.now).mockRestore();
+  });
+
   describe('bootstrap', () => {
     const loadMe = jest.fn(() => Promise.resolve());
     beforeEach(() => loadMe.mockReset().mockResolvedValue(undefined));

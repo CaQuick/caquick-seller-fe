@@ -109,12 +109,49 @@ describe('ws client', () => {
 
   it('connectionParams는 현재 토큰을 Bearer로, 없으면 빈 객체', async () => {
     getWsClient();
-    const params = mockWs.options!.connectionParams as () => Record<string, string>;
-    expect(params()).toEqual({});
+    const params = mockWs.options!.connectionParams as () => Promise<Record<string, string>>;
+    await expect(params()).resolves.toEqual({});
     registerSessionHooks({ getAccessToken: () => 'tok' });
-    expect(params()).toEqual({ authorization: 'Bearer tok' });
+    await expect(params()).resolves.toEqual({ authorization: 'Bearer tok' });
     await expect(mockWs.options!.retryWait!(0)).resolves.toBeUndefined();
     expect(mockWs.options!.shouldRetry!(closeEvent(1006))).toBe(true);
+  });
+
+  it('반증: 웹에서 곧 만료될 토큰의 갱신이 던져도 connectionParams는 던지지 않는다 — 던지면 모든 구독이 치명 오류로 끝난다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    const refresh = jest.fn(() => Promise.reject(new Error('boom')));
+    registerSessionHooks({
+      getAccessToken: () => 'old',
+      getAccessTokenExpiresAt: () => Date.now(),
+      refresh,
+    });
+    getWsClient();
+    const params = mockWs.options!.connectionParams as () => Promise<Record<string, string>>;
+    await expect(params()).resolves.toEqual({ authorization: 'Bearer old' });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('웹이라도 로그아웃 상태(토큰 없음)면 만료 시각이 남아 있어도 갱신하지 않는다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    const refresh = jest.fn(() => Promise.resolve(true));
+    registerSessionHooks({ getAccessTokenExpiresAt: () => Date.now(), refresh });
+    getWsClient();
+    const params = mockWs.options!.connectionParams as () => Promise<Record<string, string>>;
+    await expect(params()).resolves.toEqual({});
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('앱은 붙기 전에 갱신하지 않는다 — 만료 토큰으로 거절되면 구독 단위로 복구한다', async () => {
+    const refresh = jest.fn(() => Promise.resolve(true));
+    registerSessionHooks({
+      getAccessToken: () => 'old',
+      getAccessTokenExpiresAt: () => Date.now(),
+      refresh,
+    });
+    getWsClient();
+    const params = mockWs.options!.connectionParams as () => Promise<Record<string, string>>;
+    await expect(params()).resolves.toEqual({ authorization: 'Bearer old' });
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -260,6 +297,18 @@ describe('ws client', () => {
       mockWs.sinks[0]!.error(closeEvent(4401));
       await flush();
       expect(mockWs.sinks).toHaveLength(1);
+    });
+
+    it('반증: 끊은 뒤 늦게 온 결과·완료는 sink에 닿지 않고, data 없는 결과는 무시한다', () => {
+      const next = jest.fn();
+      const complete = jest.fn();
+      const stop = subscribe(PingDocument, undefined, { next, complete });
+      mockWs.sinks[0]!.next({});
+      stop();
+      mockWs.sinks[0]!.next({ data: { ping: 'pong' } });
+      mockWs.sinks[0]!.complete();
+      expect(next).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
     });
 
     it('4401이 아닌 오류와 complete는 그대로 넘긴다', () => {

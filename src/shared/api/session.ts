@@ -6,6 +6,8 @@ import { type ForbiddenCode } from './errors';
  */
 export interface SessionHooks {
   getAccessToken: () => string | null;
+  /** accessToken 만료 시각(epoch ms), 모르면 null. 소켓이 곧 만료될 토큰으로 붙지 않게 한다 */
+  getAccessTokenExpiresAt: () => number | null;
   /** 401·UNAUTHENTICATED에서 1회 호출. 새 토큰을 얻으면 true — 호출자는 요청을 한 번 더 보낸다. */
   refresh: () => Promise<boolean>;
   /** 세션 상태를 바꿔야 하는 403(비밀번호 변경 필요·정지·계정 유형)을 받았을 때 1회 호출. */
@@ -14,6 +16,7 @@ export interface SessionHooks {
 
 const DEFAULT_HOOKS: SessionHooks = {
   getAccessToken: () => null,
+  getAccessTokenExpiresAt: () => null,
   refresh: () => Promise.resolve(false),
   onForbidden: () => undefined,
 };

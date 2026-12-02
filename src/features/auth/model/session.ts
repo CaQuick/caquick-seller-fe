@@ -84,6 +84,7 @@ function onForbidden(code: ForbiddenCode): void {
 export function installSessionHooks(): void {
   registerSessionHooks({
     getAccessToken: () => useSessionStore.getState().accessToken,
+    getAccessTokenExpiresAt: () => useSessionStore.getState().expiresAt,
     refresh,
     onForbidden,
   });
