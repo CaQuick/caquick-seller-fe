@@ -97,7 +97,9 @@ export function TagChip({ label, tone = 'light', onRemove }: TagProps) {
           accessibilityRole="button"
           accessibilityLabel={`${label} 삭제`}
           onPress={onRemove}
-          hitSlop={12}
+          // 웹은 hitSlop을 무시해 패딩으로 누르는 영역을 넓히고 음수 마진으로 자리를 지킨다. 네이티브는 패딩 8 + hitSlop 4 = 예전 12
+          hitSlop={4}
+          className="-m-2 p-2"
         >
           <Text className="font-sans text-lg text-muted">×</Text>
         </Pressable>

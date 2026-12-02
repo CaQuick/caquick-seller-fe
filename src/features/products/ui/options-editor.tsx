@@ -322,8 +322,9 @@ function RemoveButton({ title, onRemove }: { title: string; onRemove: () => void
       accessibilityRole="button"
       accessibilityLabel={`${title} 삭제`}
       onPress={onRemove}
-      hitSlop={12}
-      className="w-[18px] items-center"
+      // 웹은 hitSlop을 무시해 폭 24로 넓히고 음수 마진으로 18px 자리를 지킨다. 네이티브 영역(18 + 12×2)은 그대로
+      hitSlop={9}
+      className="-m-[3px] w-6 items-center py-[3px]"
     >
       <Text className="font-sans text-lg text-chevron">×</Text>
     </Pressable>

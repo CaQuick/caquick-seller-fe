@@ -38,4 +38,15 @@ describe('SearchBar', () => {
     expect(StyleSheet.flatten(screen.getByLabelText('검색').props.style) ?? {}).toEqual({});
     os.restore();
   });
+
+  // 웹(react-native-web)은 hitSlop을 무시해 × 글자(약 11px)만 눌렸다
+  it('반증: 지우기 ×는 패딩 8로 웹에서도 넓게 눌리고, 음수 마진으로 자리를 지키며 네이티브 영역은 그대로다', async () => {
+    await render(
+      <SearchBar value="청라" onChangeText={jest.fn()} accessibilityLabel="지역 검색" />,
+    );
+    const clear = screen.getByRole('button', { name: '검색어 지우기' });
+    expect(clear.props.className).toBe('-m-2 p-2');
+    // 패딩 8 + hitSlop 5 = 예전 hitSlop 13
+    expect(clear).toHaveProp('hitSlop', 5);
+  });
 });

@@ -600,6 +600,16 @@ describe('2/3 옵션', () => {
     expect(useDraftStore.getState().draft.name).toBe(FILLED.name);
   });
 
+  // 웹(react-native-web)은 hitSlop을 무시해 18px 폭만 눌렸다
+  it('반증: 옵션 ×는 웹에서 폭 24로 눌리고, 음수 마진으로 18px 자리를 지키며 네이티브 영역은 그대로다', async () => {
+    useDraftStore.getState().restore(FILLED);
+    await openCreate('/products/new/options');
+    const remove = await screen.findByRole('button', { name: '0호 케이크 10cm 삭제' });
+    expect(remove.props.className).toBe('-m-[3px] w-6 items-center py-[3px]');
+    // 폭 24 + hitSlop 9×2 = 예전 18 + 12×2
+    expect(remove).toHaveProp('hitSlop', 9);
+  });
+
   it('2/3에서 임시저장하면 옵션까지 저장한다', async () => {
     useDraftStore.getState().restore(FILLED);
     await openCreate('/products/new/options');

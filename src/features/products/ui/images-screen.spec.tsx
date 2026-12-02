@@ -155,6 +155,21 @@ describe('ProductImagesScreen', () => {
     expect(saveButton()).toBeDisabled();
   });
 
+  // 웹(react-native-web)은 hitSlop을 무시해 22px 원만 눌렸다
+  it('반증: 삭제 ×는 22px 원 둘레의 투명 패딩까지 눌리고, 원의 자리와 네이티브 영역은 그대로다', async () => {
+    serve([img(1), img(2)]);
+    await open();
+    const remove = await screen.findByRole('button', { name: '상품 이미지 2 삭제' });
+    // 오른쪽·위 2 + 패딩 4 = 예전 원 위치 6(right-1.5)
+    expect(remove.props.className).toBe('absolute right-0.5 top-0.5 p-1');
+    expect(remove.children[0]).toHaveProp(
+      'className',
+      'h-[22px] w-[22px] items-center justify-center rounded-badge bg-dim',
+    );
+    // 30 + hitSlop 7×2 = 예전 22 + 11×2
+    expect(remove).toHaveProp('hitSlop', 7);
+  });
+
   it('끌어 놓은 뒤 순서 저장은 이미지 id 전체를 새 순서로 보낸다', async () => {
     const calls = serve([img(3), img(1), img(2)].map((x, i) => ({ ...x, sortOrder: i })));
     await open();
