@@ -10,5 +10,5 @@ export { usesRefreshCookie } from './headers';
 export { type CredentialSession, sellerAuthApi } from './rest-client';
 export { bindOnlineManager } from './online';
 export { getSessionHooks, refreshOnce, registerSessionHooks, resetSessionHooks } from './session';
-export { disposeWsClient } from './ws-client';
+export { disposeWsClient, invalidateOnReconnect } from './ws-client';
 export { subscribe } from './ws-client';

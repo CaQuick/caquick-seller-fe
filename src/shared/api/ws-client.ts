@@ -1,5 +1,6 @@
+import { type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { type Client, createClient } from 'graphql-ws';
-import { AppState, type NativeEventSubscription } from 'react-native';
+import { AppState, type NativeEventSubscription, Platform } from 'react-native';
 
 import { type TypedDocumentString } from '@/graphql/generated/graphql';
 import { env } from '@/shared/config/env';
@@ -31,13 +32,31 @@ export function isAuthClose(event: unknown): boolean {
 
 let client: Client | null = null;
 let appState: NativeEventSubscription | null = null;
+const reconnectListeners = new Set<() => void>();
+
+/**
+ * 웹 소켓이 끊겼다 다시 붙으면 그 사이 놓쳤을 이벤트에 기대는 쿼리를 다시 불러온다. 반환 함수로 등록을 푼다.
+ * 앱은 포그라운드 복귀마다 다시 붙고 포커스 재조회가 대신하므로 등록하지 않는다.
+ */
+export function invalidateOnReconnect(
+  queryClient: QueryClient,
+  queryKeys: readonly QueryKey[],
+): () => void {
+  if (Platform.OS !== 'web') return () => undefined;
+  const listener = () => {
+    for (const queryKey of queryKeys) void queryClient.invalidateQueries({ queryKey });
+  };
+  reconnectListeners.add(listener);
+  return () => reconnectListeners.delete(listener);
+}
 
 /**
  * 앱 전체가 쓰는 graphql-ws 클라이언트 1개. lazy라 구독이 생길 때 연결하고 마지막 구독이 끝나면 닫는다.
- * connectionParams가 함수라 재연결마다 현재 토큰이 들어간다. 포그라운드 복귀 시 죽은 소켓을 끊어 재연결을 유도한다.
+ * connectionParams가 함수라 재연결마다 현재 토큰이 들어간다. 앱은 포그라운드 복귀 시 죽은 소켓을 끊어 재연결을 유도한다.
  */
 export function getWsClient(): Client {
   if (client) return client;
+  let connections = 0;
   client = createClient({
     url: env.wsUrl,
     lazy: true,
@@ -50,14 +69,20 @@ export function getWsClient(): Client {
     retryWait: (retries) => new Promise((resolve) => setTimeout(resolve, retryDelayMs(retries))),
     keepAlive: KEEP_ALIVE_MS,
     on: {
+      // 첫 연결 뒤의 connected는 끊겼다 다시 붙은 것이다
+      connected: () => {
+        if (connections++ > 0) reconnectListeners.forEach((fn) => fn());
+      },
       closed: (event) => {
         if (isAuthClose(event)) void refreshOnce();
       },
     },
   });
-  appState = AppState.addEventListener('change', (state) => {
-    if (state === 'active') client?.terminate();
-  });
+  // 브라우저는 숨은 탭에서도 소켓을 유지하고, 끊기면 위 재시도가 붙는다 — 탭이 보일 때마다 끊으면 그 사이 이벤트를 놓친다
+  if (Platform.OS !== 'web')
+    appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') client?.terminate();
+    });
   return client;
 }
 

@@ -1,10 +1,18 @@
+import { QueryClient } from '@tanstack/react-query';
 import { type ClientOptions, type Sink, createClient } from 'graphql-ws';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { ApiError } from './errors';
 import { PingDocument } from './ping';
 import { registerSessionHooks, resetSessionHooks } from './session';
-import { disposeWsClient, getWsClient, isAuthClose, retryDelayMs, subscribe } from './ws-client';
+import {
+  disposeWsClient,
+  getWsClient,
+  invalidateOnReconnect,
+  isAuthClose,
+  retryDelayMs,
+  subscribe,
+} from './ws-client';
 
 type FakeSink = Sink<{ data?: unknown; errors?: { message: string }[] }>;
 
@@ -83,6 +91,7 @@ describe('ws client', () => {
   afterEach(() => {
     disposeWsClient();
     resetSessionHooks();
+    jest.restoreAllMocks();
   });
 
   it('getWsClient 전에는 만들지 않고, 만든 뒤에는 같은 클라이언트를 돌려준다', () => {
@@ -129,6 +138,54 @@ describe('ws client', () => {
     expect(mockWs.terminate).not.toHaveBeenCalled();
     handler('active');
     expect(mockWs.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('반증: 웹은 탭이 다시 보여도(active) 끊지 않는다 — 브라우저는 숨은 탭에서도 소켓을 유지한다', () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    getWsClient();
+    expect(AppState.addEventListener).not.toHaveBeenCalled();
+    expect(mockWs.terminate).not.toHaveBeenCalled();
+    disposeWsClient();
+  });
+
+  describe('재연결 따라잡기', () => {
+    const connected = () => mockWs.options!.on!.connected!({}, undefined, false);
+    const keys = [['orders'], ['chats']];
+    const spyInvalidate = () =>
+      jest.spyOn(QueryClient.prototype, 'invalidateQueries').mockResolvedValue(undefined);
+
+    it('반증: 웹은 첫 연결이 아닌 connected마다 넘긴 쿼리를 무효화한다', () => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      const invalidate = spyInvalidate();
+      const off = invalidateOnReconnect(new QueryClient(), keys);
+      getWsClient();
+      connected();
+      expect(invalidate).not.toHaveBeenCalled();
+      connected();
+      expect(invalidate.mock.calls).toEqual([
+        [{ queryKey: ['orders'] }],
+        [{ queryKey: ['chats'] }],
+      ]);
+
+      // 로그아웃으로 새로 만든 클라이언트의 첫 연결은 재연결이 아니다
+      disposeWsClient();
+      getWsClient();
+      connected();
+      expect(invalidate).toHaveBeenCalledTimes(2);
+
+      off();
+      connected();
+      expect(invalidate).toHaveBeenCalledTimes(2);
+    });
+
+    it('앱은 등록하지 않는다 — 포그라운드 복귀마다 다시 붙고 포커스 재조회가 대신한다', () => {
+      const invalidate = spyInvalidate();
+      invalidateOnReconnect(new QueryClient(), keys)();
+      getWsClient();
+      connected();
+      connected();
+      expect(invalidate).not.toHaveBeenCalled();
+    });
   });
 
   it('dispose하면 AppState 리스너를 떼고 다음에는 새로 만든다', () => {
