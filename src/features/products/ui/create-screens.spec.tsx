@@ -1,8 +1,8 @@
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { router as nav, Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { HttpResponse, graphql } from 'msw';
 import type * as MockReact from 'react';
 import type * as MockRN from 'react-native';
@@ -10,6 +10,7 @@ import { Platform, Text } from 'react-native';
 import { toast } from 'sonner-native';
 
 import { authKeys, useSessionStore } from '@/features/auth';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import { mockFileSizes } from '@/test/mocks';
 import { gqlError, gqlOk, graphqlError } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
@@ -22,6 +23,8 @@ import { ProductNewOptionsScreen } from './create-options-screen';
 import { ProductNewPreviewScreen } from './create-preview-screen';
 
 jest.mock('@gorhom/bottom-sheet', () => jest.requireActual<object>('@gorhom/bottom-sheet/mock'));
+// 웹 새로고침 경고는 웹 구현(before-unload.web)에서 검사한다 — 여기서는 화면이 거는 조건만 본다
+jest.mock('@/shared/lib/before-unload', () => ({ useBeforeUnload: jest.fn() }));
 jest.mock('sonner-native', () => ({
   Toaster: () => null,
   toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), dismiss: jest.fn() }),
@@ -417,7 +420,11 @@ describe('1/3 기본 정보', () => {
   it('작성 중에 뒤로 가면 확인을 받고 나간다', async () => {
     const router = openCreate();
     await router;
-    await fireEvent.changeText(await screen.findByLabelText('상품명'), '케이크');
+    const field = await screen.findByLabelText('상품명');
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
+    await fireEvent.changeText(field, '케이크');
+    // 웹 새로고침·탭 닫기도 같은 조건(작성 중)으로 막는다
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(true);
     presentSpy.mockClear();
     await fireEvent.press(screen.getByRole('button', { name: '뒤로 가기' }));
     expect(presentSpy).toHaveBeenCalledTimes(1);
@@ -426,6 +433,33 @@ describe('1/3 기본 정보', () => {
     expect(await screen.findByText('상품 목록')).toBeTruthy();
     // Stack이 내려가면 초안을 비운다
     expect(useDraftStore.getState().draft.name).toBe('');
+  });
+
+  it('목록에서 들어왔으면 빈 폼의 뒤로 가기는 목록으로 돌아간다', async () => {
+    const router = openCreate('/products');
+    await router;
+    await act(() => Promise.resolve(nav.push('/products/new/basic')));
+    await fireEvent.press(await screen.findByRole('button', { name: '뒤로 가기' }));
+    await waitFor(() => expect(router.getPathname()).toBe('/products'));
+    expect(presentSpy).not.toHaveBeenCalled();
+  });
+
+  it('상품 설명·구매 시 유의사항도 초안에 담는다', async () => {
+    await openCreate();
+    await fireEvent.changeText(await screen.findByLabelText('상품 설명'), '주문 제작');
+    await fireEvent.changeText(screen.getByLabelText('구매 시 유의사항'), '냉장 보관');
+    expect(useDraftStore.getState().draft).toMatchObject({
+      description: '주문 제작',
+      purchaseNotice: '냉장 보관',
+    });
+  });
+
+  it('이름 없이 임시저장한 초안은 이름 없는 상품으로 묻는다', async () => {
+    await saveDraft(ACCOUNT, { ...FILLED, name: '  ' });
+    await openCreate();
+    expect(
+      await screen.findByText("'이름 없는 상품'을 이어서 작성할까요?", { exact: false }),
+    ).toBeTruthy();
   });
 
   it('빈 폼은 확인 없이 바로 나간다', async () => {
@@ -438,6 +472,9 @@ describe('1/3 기본 정보', () => {
 
 describe('2/3 옵션', () => {
   const card = (key: string) => within(screen.getByTestId(`option-group-${key}`));
+
+  // 기본 정보 없이는 2/3이 열리지 않는다(아래 '바로 열 때')
+  beforeEach(() => useDraftStore.getState().restore({ ...FILLED, optionGroups: [] }));
 
   it('옵션 없이도 미리보기로 넘어간다', async () => {
     const router = openCreate('/products/new/options');
@@ -550,6 +587,27 @@ describe('2/3 옵션', () => {
     expect(useDraftStore.getState().draft.optionGroups).toHaveLength(1);
     await fireEvent.press(screen.getByRole('button', { name: '삭제하기' }));
     expect(useDraftStore.getState().draft.optionGroups).toEqual([]);
+  });
+
+  it('기본 단계에서 넘어왔으면 뒤로 가기는 기본 단계로 돌아가고 작성한 것은 남는다', async () => {
+    const router = openCreate();
+    await router;
+    await act(() => Promise.resolve(nav.push('/products/new/options')));
+    expect(await screen.findByLabelText('2/3 옵션 정보')).toBeTruthy();
+    await fireEvent.press(screen.getAllByRole('button', { name: '뒤로 가기' }).at(-1)!);
+    await waitFor(() => expect(router.getPathname()).toBe('/products/new/basic'));
+    expect(screen.queryByLabelText('2/3 옵션 정보')).toBeNull();
+    expect(useDraftStore.getState().draft.name).toBe(FILLED.name);
+  });
+
+  // 웹(react-native-web)은 hitSlop을 무시해 18px 폭만 눌렸다
+  it('반증: 옵션 ×는 웹에서 폭 24로 눌리고, 음수 마진으로 18px 자리를 지키며 네이티브 영역은 그대로다', async () => {
+    useDraftStore.getState().restore(FILLED);
+    await openCreate('/products/new/options');
+    const remove = await screen.findByRole('button', { name: '0호 케이크 10cm 삭제' });
+    expect(remove.props.className).toBe('-m-[3px] w-6 items-center py-[3px]');
+    // 폭 24 + hitSlop 9×2 = 예전 18 + 12×2
+    expect(remove).toHaveProp('hitSlop', 9);
   });
 
   it('2/3에서 임시저장하면 옵션까지 저장한다', async () => {
@@ -675,13 +733,44 @@ describe('3/3 미리보기·등록', () => {
     expect(screen.getAllByLabelText(/상품 이미지 \d\/2/)).toHaveLength(2);
   });
 
+  it('옵션 설명이 있으면 옵션 이름 아래에 보인다', async () => {
+    useDraftStore.getState().setOptionGroups((groups) =>
+      groups.map((g) => ({
+        ...g,
+        items: g.items.map((i) => ({ ...i, description: `${i.title} 설명` })),
+      })),
+    );
+    await openCreate('/products/new/preview');
+    expect(await screen.findByText('1호 케이크 15cm 설명')).toBeTruthy();
+  });
+
+  it('만든 상품이 없으면 이전 단계로 옵션 단계에 돌아간다', async () => {
+    const router = openCreate('/products/new/options');
+    await router;
+    await act(() => Promise.resolve(nav.push('/products/new/preview')));
+    await fireEvent.press(await screen.findByRole('button', { name: '이전 단계' }));
+    await waitFor(() => expect(router.getPathname()).toBe('/products/new/options'));
+    expect(presentSpy).not.toHaveBeenCalled();
+  });
+
+  it('내 계정을 받지 못했어도 등록은 마치고, 계정별 임시저장은 건드리지 않는다', async () => {
+    chain();
+    server.use(gqlError('SellerAuthMe', { message: 'x', classification: 'INTERNAL_SERVER_ERROR' }));
+    const remove = jest.spyOn(AsyncStorage, 'removeItem');
+    await openCreate('/products/new/preview', null);
+    await fireEvent.press(await screen.findByRole('button', { name: '등록하기' }));
+    expect(await screen.findByText('상품 상세')).toBeTruthy();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it('할인가가 없으면 할인율·취소선 없이 정가만 보인다', async () => {
-    useDraftStore.getState().patch({ salePrice: '', description: '' });
+    useDraftStore.getState().patch({ salePrice: '', description: '', purchaseNotice: '' });
     await openCreate('/products/new/preview');
     expect(await screen.findByText('35,000원')).toBeTruthy();
     expect(screen.queryByText('35,000')).toBeNull();
     expect(screen.queryByText('6%')).toBeNull();
     expect(screen.queryByText('상품 설명')).toBeNull();
+    expect(screen.queryByText('구매 전 필독사항')).toBeNull();
   });
 
   it('등록하기는 숨김 생성부터 노출까지 부른 뒤 상품 상세로 가고 토스트를 띄우며 초안을 지운다', async () => {
@@ -748,6 +837,8 @@ describe('3/3 미리보기·등록', () => {
     await waitFor(() => expect(calls.remove).toEqual([{ productId: '100' }]));
     expect(toast).toHaveBeenCalledWith('등록을 취소했어요');
     expect(useDraftStore.getState().progress.productId).toBeNull();
+    // 반증: 만들다 만 상품이 사라지면 미리보기는 웹 새로고침 경고를 거둔다
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(false);
     expect(screen.getByRole('button', { name: '등록하기' })).toBeTruthy();
     expect(useDraftStore.getState().draft.name).toBe('그림일기 케이크');
   });
@@ -783,7 +874,10 @@ describe('3/3 미리보기·등록', () => {
     await fireEvent.press(await screen.findByRole('button', { name: '뒤로 가기' }));
     expect(presentSpy).toHaveBeenCalledTimes(1);
     expect(router.getPathname()).toBe('/products/new/preview');
-    expect(screen.getByRole('button', { name: '등록 취소' })).toBeTruthy();
+    expect(useBeforeUnload).toHaveBeenLastCalledWith(true);
+    presentSpy.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: '등록 취소' }));
+    expect(presentSpy).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -827,4 +921,49 @@ describe('웹에서 열지 못한 사진', () => {
     expect(calls).toEqual([]);
     expect(screen.getByRole('button', { name: '0호 케이크 10cm 이미지 추가' })).toBeEnabled();
   });
+});
+
+describe('2·3단계를 바로 열 때(새로고침·주소 입력·딥링크)', () => {
+  const uploading: ProductDraft = {
+    ...FILLED,
+    images: [{ ...done(1), status: 'uploading' }],
+  };
+
+  it.each<[string, string, ProductDraft]>([
+    ['/products/new/options', '빈 초안', EMPTY_DRAFT],
+    ['/products/new/preview', '빈 초안', EMPTY_DRAFT],
+    ['/products/new/preview', '이미지가 아직 올라가는 초안', uploading],
+  ])('반증: 기본 정보 없이 %s를 열면(%s) 기본 단계로 바꾼다', async (url, _, draft) => {
+    useDraftStore.getState().restore(draft);
+    const router = openCreate(url);
+    await router;
+    expect(await screen.findByLabelText('1/3 기본 정보')).toBeTruthy();
+    expect(router.getPathname()).toBe('/products/new/basic');
+    // 빈 상품을 등록할 2·3단계 화면이 남지 않는다
+    expect(screen.queryByLabelText(/^[23]\/3 /)).toBeNull();
+  });
+
+  it('반증: 아래에 기본 단계가 없으면 2/3의 뒤로 가기는 기본 단계로 바꾼다', async () => {
+    useDraftStore.getState().restore(FILLED);
+    const router = openCreate('/products/new/options');
+    await router;
+    expect(nav.canGoBack()).toBe(false);
+    await fireEvent.press(await screen.findByRole('button', { name: '뒤로 가기' }));
+    expect(await screen.findByLabelText('1/3 기본 정보')).toBeTruthy();
+    expect(router.getPathname()).toBe('/products/new/basic');
+    expect(useDraftStore.getState().draft.name).toBe(FILLED.name);
+  });
+
+  it.each(['이전 단계', '뒤로 가기'])(
+    '반증: 아래에 이전 단계가 없으면 3/3의 %s는 옵션 단계로 바꾼다',
+    async (name) => {
+      useDraftStore.getState().restore(FILLED);
+      const router = openCreate('/products/new/preview');
+      await router;
+      expect(nav.canGoBack()).toBe(false);
+      await fireEvent.press(await screen.findByRole('button', { name }));
+      expect(await screen.findByLabelText('2/3 옵션 정보')).toBeTruthy();
+      expect(router.getPathname()).toBe('/products/new/options');
+    },
+  );
 });

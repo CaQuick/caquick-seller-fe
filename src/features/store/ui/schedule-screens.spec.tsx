@@ -8,7 +8,7 @@ import {
   type SellerStoreUpsertBusinessHourMutation,
   type SellerUpsertStoreBusinessHourInput,
 } from '@/graphql/generated/graphql';
-import { hmToDate } from '@/shared/ui/time-row';
+import { hmToDate } from '@/shared/ui/time-picker';
 import { graphqlError } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
 import { Providers } from '@/test/render';

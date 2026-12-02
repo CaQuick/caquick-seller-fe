@@ -44,7 +44,9 @@ export function SearchBar({
           accessibilityRole="button"
           accessibilityLabel="검색어 지우기"
           onPress={() => onChangeText('')}
-          hitSlop={13}
+          // 웹은 hitSlop을 무시해 패딩으로 누르는 영역을 넓히고 음수 마진으로 자리를 지킨다. 네이티브는 패딩 8 + hitSlop 5 = 예전 13
+          hitSlop={5}
+          className="-m-2 p-2"
         >
           <Text className="font-sans text-2xl text-placeholder2">×</Text>
         </Pressable>

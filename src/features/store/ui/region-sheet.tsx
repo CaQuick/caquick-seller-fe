@@ -1,7 +1,7 @@
 import { type BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type ReactNode, type RefObject, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 
 import { colors } from '@/shared/config/tokens';
@@ -173,15 +173,20 @@ export function RegionSheet({ ref, onPick }: Props) {
       ) : outcome === 'notFound' ? (
         <InfoBox className="mt-3">{LOCATION_COPY.notFound}</InfoBox>
       ) : outcome === 'denied' ? (
-        <View className="mt-3 gap-2">
-          <InfoBox>{LOCATION_COPY.denied}</InfoBox>
-          <Button
-            size="sm"
-            variant="secondary"
-            title={LOCATION_COPY.openSettings}
-            onPress={() => void Linking.openSettings().catch(() => undefined)}
-          />
-        </View>
+        // 브라우저에는 앱 설정 화면이 없다(Linking.openSettings 없음) — 허용 방법만 안내한다
+        Platform.OS === 'web' ? (
+          <InfoBox className="mt-3">{LOCATION_COPY.deniedWeb}</InfoBox>
+        ) : (
+          <View className="mt-3 gap-2">
+            <InfoBox>{LOCATION_COPY.denied}</InfoBox>
+            <Button
+              size="sm"
+              variant="secondary"
+              title={LOCATION_COPY.openSettings}
+              onPress={() => void Linking.openSettings().catch(() => undefined)}
+            />
+          </View>
+        )
       ) : null}
     </AppBottomSheet>
   );

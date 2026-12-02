@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { getCurrentPositionAsync, requestForegroundPermissionsAsync } from 'expo-location';
 import { HttpResponse, graphql } from 'msw';
 import { createRef } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import { gqlError } from '@/test/msw/graphql';
 import { server } from '@/test/msw/server';
@@ -62,6 +62,41 @@ describe('지역 시트 — 현재 위치로 찾기', () => {
     await fireEvent.press(screen.getByRole('button', { name: LOCATION_COPY.openSettings }));
     expect(openSettings).toHaveBeenCalled();
     expect(onPick).not.toHaveBeenCalled();
+  });
+
+  describe('웹', () => {
+    beforeEach(() => jest.replaceProperty(Platform, 'OS', 'web'));
+    afterEach(() => jest.restoreAllMocks());
+
+    // react-native-web에는 Linking.openSettings가 없어 누르면 TypeError가 난다
+    it('권한을 거부하면 설정 열기 대신 브라우저 사이트 설정을 안내한다', async () => {
+      jest
+        .mocked(requestForegroundPermissionsAsync)
+        .mockResolvedValueOnce({ status: 'denied', granted: false } as Permission);
+      await openSheet();
+      await fireEvent.press(findButton());
+      expect(await screen.findByText(LOCATION_COPY.deniedWeb)).toBeTruthy();
+      expect(screen.queryByText(LOCATION_COPY.denied)).toBeNull();
+      expect(screen.queryByRole('button', { name: LOCATION_COPY.openSettings })).toBeNull();
+    });
+  });
+
+  it('지역 검색이 실패하면 다시 시도를 보여 주고, 누르면 다시 찾는다', async () => {
+    let calls = 0;
+    server.use(
+      graphql.query('SellerStoreSearchRegions', () => {
+        calls += 1;
+        if (calls === 1) return HttpResponse.error();
+        return HttpResponse.json({
+          data: { searchRegions: [{ id: 'r9', name: '서구', parentName: '인천', level: 2 }] },
+        });
+      }),
+    );
+    const { onPick } = await openSheet();
+    await fireEvent.changeText(screen.getByPlaceholderText('지역 이름으로 검색'), '서구');
+    await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
+    await fireEvent.press(await screen.findByText('서구'));
+    expect(onPick).toHaveBeenCalledWith({ name: '서구', parentName: '인천' });
   });
 
   it('매칭되는 지역이 없으면 검색을 권하고 시트를 그대로 둔다', async () => {

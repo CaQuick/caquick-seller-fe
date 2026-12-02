@@ -60,6 +60,9 @@ export function basicErrors(draft: ProductDraft): BasicErrors {
   return errors;
 }
 
+/** 기본 단계를 넘어갈 수 있는지. 2·3단계도 이 조건 없이는 열지 않는다 */
+export const basicComplete = (draft: ProductDraft) => Object.keys(basicErrors(draft)).length === 0;
+
 /** BE 태그 정규화(D34)와 같은 규칙 — 칩과 저장 결과가 어긋나지 않게 */
 export function normalizeTag(raw: string): string | null {
   const name = raw

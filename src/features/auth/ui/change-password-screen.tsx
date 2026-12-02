@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, isForbiddenCode, messageFor } from '@/shared/api';
 import { colors } from '@/shared/config/tokens';
+import { useBeforeUnload } from '@/shared/lib/before-unload';
 import { Icon, showToast } from '@/shared/ui';
 
 import { AUTH_COPY } from '../model/messages';
@@ -50,6 +51,7 @@ export function ChangePasswordScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
   }, [forced]);
+  useBeforeUnload(form.formState.isDirty);
 
   const submit = form.handleSubmit(async (values) => {
     try {
